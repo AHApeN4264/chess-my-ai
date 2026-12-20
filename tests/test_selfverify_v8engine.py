@@ -107,6 +107,8 @@ class TestSelfMoveVerifier(unittest.TestCase):
 
 class TestV8Engine(unittest.TestCase):
     def test_analyze_startpos_fast(self):
+        from tests.runtime_assets import require_checkpoints
+        require_checkpoints("models/v8_3m_strong.pt")
         from engine.fast_evaluate import FastNNUEEvaluator
         from engine.search import Searcher, SearchLimits
         ev = FastNNUEEvaluator("models/v8_3m_strong.pt")

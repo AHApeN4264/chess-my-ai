@@ -32,36 +32,16 @@ def find_stockfish() -> str:
     exe = shutil.which("stockfish")
     if exe:
         return exe
-    here = os.path.abspath(__file__)
-    bases = [
-        os.path.dirname(os.path.dirname(os.path.dirname(here))),
-        os.path.dirname(os.path.dirname(here)),
-        os.getcwd(),
-    ]
-    seen_bases = []
-    for b in bases:
-        if b and b not in seen_bases:
-            seen_bases.append(b)
-    for base in seen_bases:
-        for cand in ("stockfish/stockfish-windows-x86-64-universal.exe",
-                     "stockfish/stockfish.exe",
-                     "stockfish/stockfish",
-                     "tools/stockfish.exe", "tools/stockfish",
-                     "../tools/stockfish.exe", "stockfish.exe"):
-            p = os.path.abspath(os.path.join(base, cand))
-            if os.path.isfile(p):
-                return p
-    try:
-        import glob as _glob
-        for base in seen_bases:
-            for pattern in (os.path.join(base, "stockfish", "*.exe"),
-                            os.path.join(base, "stockfish", "stockfish*"),
-                            os.path.join(base, "tools", "stockfish*")):
-                for p in sorted(_glob.glob(pattern)):
-                    if os.path.isfile(p) and not os.path.basename(p).startswith("."):
-                        return os.path.abspath(p)
-    except Exception:
-        pass
+    if os.name != "nt" and os.access("/usr/games/stockfish", os.X_OK):
+        return "/usr/games/stockfish"
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    names = (("stockfish-windows-x86-64-universal.exe", "stockfish.exe")
+             if os.name == "nt" else ("stockfish", "stockfish-linux-x86-64"))
+    for directory in ("stockfish", "tools", ""):
+        for name in names:
+            path = os.path.join(root, directory, name)
+            if os.path.isfile(path) and os.access(path, os.X_OK):
+                return path
     return ""
 
 

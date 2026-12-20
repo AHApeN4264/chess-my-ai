@@ -4,6 +4,10 @@ import urllib.request
 import json
 import unittest
 from http.server import HTTPServer
+from tests.runtime_assets import require_checkpoints, require_stockfish
+from unittest.mock import patch
+import os
+import chess
 from gui.web_server import ChessRequestHandler, ChessGameState, find_free_port
 
 class TestHttpIntegration(unittest.TestCase):
@@ -65,6 +69,7 @@ class TestHttpIntegration(unittest.TestCase):
             self.assertEqual(data["state"]["turn"], "black")
 
     def test_post_api_ai_move(self):
+        require_checkpoints("models/best.pt")
         url = f"http://127.0.0.1:{self.port}/api/ai_move"
         req = urllib.request.Request(
             url,
@@ -79,6 +84,7 @@ class TestHttpIntegration(unittest.TestCase):
             self.assertEqual(data["state"]["turn"], "black")
 
     def test_post_api_set_models(self):
+        require_checkpoints("models/best.pt", "models/v2_enhanced.pt")
         url = f"http://127.0.0.1:{self.port}/api/set_models"
         req = urllib.request.Request(
             url,
@@ -96,6 +102,7 @@ class TestHttpIntegration(unittest.TestCase):
             self.assertIn("v2_enhanced.pt", data["state"]["black_model"])
 
     def test_post_api_hint(self):
+        require_checkpoints("models/v2_enhanced.pt")
         url = f"http://127.0.0.1:{self.port}/api/hint"
         req = urllib.request.Request(
             url,
@@ -109,6 +116,34 @@ class TestHttpIntegration(unittest.TestCase):
             self.assertIsNotNone(data["move"])
             self.assertIsNotNone(data["san"])
             self.assertIn("v2_enhanced", data["model"])
+
+    def test_stockfish_hint_and_move_without_nnue_checkpoint(self):
+        executable = require_stockfish()
+        model = "stockfish:bundled"
+        with patch.dict(os.environ, {"CHESS_STOCKFISH_PATH": executable}):
+            for endpoint in ("hint", "ai_move"):
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{self.port}/api/{endpoint}",
+                    data=json.dumps({"model": model, "depth": 2, "movetime": 150}).encode(),
+                    headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=15) as response:
+                    result = json.load(response)
+                self.assertTrue(result["success"])
+                self.assertIn(chess.Move.from_uci(result["move"]), chess.Board().legal_moves)
+        self.assertEqual(self.state.board.turn, chess.BLACK)
+
+    def test_set_models_rejects_missing_checkpoint_without_changing_selection(self):
+        before = self.state.to_dict()["white_model"]
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/api/set_models",
+            data=json.dumps({"white_model": "models/absent-test-checkpoint.pt"}).encode(),
+            headers={"Content-Type": "application/json"})
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(req, timeout=15)
+        self.assertEqual(error.exception.code, 400)
+        with error.exception as response:
+            self.assertFalse(json.load(response)["success"])
+        self.assertEqual(self.state.to_dict()["white_model"], before)
 
     def test_get_api_model_stats(self):
         url = f"http://127.0.0.1:{self.port}/api/model_stats"

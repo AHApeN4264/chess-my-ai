@@ -892,9 +892,8 @@ class CompactTerminalTests(unittest.TestCase):
 class EngineBoundaryRuntimeTests(unittest.TestCase):
     def test_real_engines_remain_live_and_next_search_changes_game(self):
         import chess.engine
-        executable = Path("stockfish/stockfish-windows-x86-64-universal.exe")
-        if not executable.exists():
-            self.skipTest("Stockfish executable unavailable")
+        from tests.runtime_assets import require_stockfish
+        executable = require_stockfish()
         player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
         player._sf_lock = threading.RLock()
         player._sf_bg_lock = threading.RLock()

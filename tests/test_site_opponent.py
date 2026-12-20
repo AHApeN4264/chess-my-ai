@@ -11,7 +11,10 @@ import chess
 def _small_model():
     import os
     cands = []
-    for f in sorted(os.listdir("models")):
+    from pathlib import Path
+    from tests.runtime_assets import require_checkpoints
+    for entry in sorted(Path("models").glob("*.pt")):
+        f = entry.name
         if f.endswith(".pt") and "int8" not in f.lower():
             p = os.path.join("models", f)
             try:
@@ -19,7 +22,10 @@ def _small_model():
             except Exception:
                 continue
     cands.sort()
-    return cands[0][1] if cands else "models/best.pt"
+    if not cands:
+        require_checkpoints("models/best.pt")
+        return "models/best.pt"
+    return cands[0][1]
 
 
 class TestOpponentScheduler(unittest.TestCase):
@@ -273,13 +279,15 @@ class TestOpponentHttp(unittest.TestCase):
 
     def test_http_arm_move_reply_status(self):
         import time as _time
+        from tests.runtime_assets import require_stockfish
+        require_stockfish()
         gid = self._post("/api/create_game",
                          {"name": "http-opp-test"})["game_id"]
         try:
             arm = self._post("/api/auto_opponent",
                              {"action": "arm", "game_id": gid,
                               "color": "black", "depth": 1,
-                              "movetime": 30})
+                              "movetime": 30, "model": "stockfish:bundled"})
             self.assertTrue(arm.get("success"))
             self.assertTrue(arm.get("armed"))
             mv = self._post("/api/move", {"game_id": gid, "move": "e2e4"})

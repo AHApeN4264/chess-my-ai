@@ -26,8 +26,8 @@ from inner_elo import (
     summarize_moves,
 )
 
-STOCKFISH = str(Path(__file__).resolve().parent.parent / "stockfish" /
-                "stockfish-windows-x86-64-universal.exe")
+from tests.runtime_assets import require_stockfish
+
 
 TACTICS = [
     ("mate-in-1-back-rank", "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1", "e1e8"),
@@ -42,7 +42,7 @@ TACTICS = [
 
 
 def reference_score(board, seconds=0.8):
-    engine = chess.engine.SimpleEngine.popen_uci(STOCKFISH)
+    engine = chess.engine.SimpleEngine.popen_uci(require_stockfish())
     try:
         engine.configure({"Threads": 2, "Hash": 64, "Skill Level": 20})
         info = engine.analyse(board, chess.engine.Limit(time=seconds),
@@ -61,7 +61,7 @@ def reference_score(board, seconds=0.8):
 class TestEngineChain(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.engine = chess.engine.SimpleEngine.popen_uci(STOCKFISH)
+        cls.engine = chess.engine.SimpleEngine.popen_uci(require_stockfish())
         cls.engine.configure({"Threads": 2, "Hash": 64, "Skill Level": 20})
 
     @classmethod
@@ -143,7 +143,7 @@ class TestEngineChain(unittest.TestCase):
 class TestTacticalBenchmark(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.engine = chess.engine.SimpleEngine.popen_uci(STOCKFISH)
+        cls.engine = chess.engine.SimpleEngine.popen_uci(require_stockfish())
         cls.engine.configure({"Threads": 2, "Hash": 64, "Skill Level": 20})
 
     @classmethod
@@ -232,7 +232,7 @@ class TestOldVsNew(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.engine = chess.engine.SimpleEngine.popen_uci(STOCKFISH)
+        cls.engine = chess.engine.SimpleEngine.popen_uci(require_stockfish())
         cls.engine.configure({"Threads": 2, "Hash": 64, "Skill Level": 20})
 
     @classmethod

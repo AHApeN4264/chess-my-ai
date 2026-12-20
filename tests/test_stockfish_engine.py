@@ -20,24 +20,13 @@ from screen_autoplay import ScreenAutoPlayer
 from gui.web_server import ChessGameState
 
 
-EXE = (Path(__file__).resolve().parent.parent / "stockfish"
-       / "stockfish-windows-x86-64-universal.exe")
-
-
-def _needs_engine(test):
-    if not EXE.is_file():
-        test.skipTest(f"stockfish binary missing: {EXE}")
-    try:
-        eng = chess.engine.SimpleEngine.popen_uci(str(EXE))
-        eng.quit()
-    except Exception as exc:
-        test.skipTest(f"stockfish cannot start: {exc}")
+from tests.runtime_assets import require_stockfish
 
 
 def _player_with_engine():
     p = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
     p._sf_lock = threading.RLock()
-    p.stockfish = chess.engine.SimpleEngine.popen_uci(str(EXE))
+    p.stockfish = chess.engine.SimpleEngine.popen_uci(require_stockfish())
     p.stop_event = threading.Event()
     return p
 
@@ -45,7 +34,7 @@ def _player_with_engine():
 class TestStockfishWrappers(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        _needs_engine(cls)
+        require_stockfish()
 
     def _mk(self):
         p = _player_with_engine()
@@ -154,7 +143,7 @@ class TestStockfishWrappers(unittest.TestCase):
         # SF4: quit + fresh process searches fine.
         p = self._mk()
         p.stockfish.quit()
-        p.stockfish = chess.engine.SimpleEngine.popen_uci(str(EXE))
+        p.stockfish = chess.engine.SimpleEngine.popen_uci(require_stockfish())
         res = p._sf_play(chess.Board(),
                          chess.engine.Limit(time=0.15, depth=8))
         self.assertIsNotNone(res.move)
@@ -171,7 +160,7 @@ class TestStockfishWrappers(unittest.TestCase):
     def test_actual_crash_restart_preserves_position(self):
         p = _player_with_engine()
         self.addCleanup(p._close_stockfish)
-        p.stockfish_path = str(EXE)
+        p.stockfish_path = require_stockfish()
         p.stockfish_threads = 1
         p.stockfish_hash_mb = 16
         p._sf_ponder_enabled = False
@@ -250,7 +239,7 @@ class TestStockfishNoWindowOptions(unittest.TestCase):
         player.stockfish = None
         player.stockfish_fg = None
         player.stockfish_bg = None
-        player.stockfish_path = str(EXE)
+        player.stockfish_path = require_stockfish()
         player.stockfish_threads = 1
         player.stockfish_hash_mb = 64
         player.hint_mode = False
