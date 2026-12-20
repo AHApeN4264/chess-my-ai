@@ -72,15 +72,21 @@ def resolve_device(mode=None):
 
 
 def set_device_mode(mode):
-    global DEVICE_MODE, DEVICE
+    global DEVICE_MODE
     requested = str(mode or "").strip().lower()
     actual = resolve_device(requested)
     DEVICE_MODE = requested
-    DEVICE = actual
-    return {"mode": DEVICE_MODE, "device": str(DEVICE)}
+    return {"mode": DEVICE_MODE, "device": str(actual)}
 
 
-DEVICE = resolve_device()
+def __getattr__(name):
+    # Preserve the historical string API, but probe only for a caller that
+    # explicitly asks for DEVICE. Startup paths use the configured mode.
+    if name == "DEVICE":
+        return resolve_device()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 BATCH_SIZE = 4096
 LEARNING_RATE = 3e-4
 WEIGHT_DECAY = 1e-5

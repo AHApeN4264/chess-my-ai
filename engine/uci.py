@@ -26,7 +26,10 @@ class UCIEngine:
         else:
             self.device = device
         self.cautious = cautious
-        self.model_path = self._resolve_model_path(model_path)
+        # With an injected evaluator the path is a search-profile identifier;
+        # no checkpoint is loaded in this branch. Normal loads remain strict.
+        self.model_path = (self._resolve_model_path(model_path) if evaluator is None
+                           else model_path or BEST_MODEL_PATH)
         self.model = None
         if evaluator is not None:
             self.evaluator = evaluator
