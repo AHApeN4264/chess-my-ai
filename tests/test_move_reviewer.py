@@ -261,3 +261,70 @@ def test_close_after_terminal_flushes_report(tmp_path):
         assert 'Result: 1/2-1/2' in reviewer.report_path.read_text(encoding='utf-8')
     finally:
         reviewer.close()
+
+
+def test_journal_owner_is_exclusive_across_processes_and_released_on_crash(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+    import pytest
+    from analysis.journal_lock import JournalInUseError
+
+    path = tmp_path / 'child-overlay.json'
+    game_id = '432bc47c21354fd6a901abaadd522937'
+    child = subprocess.Popen([sys.executable, '-u', '-c', '''
+import sys
+from analysis.move_reviewer import MoveReviewer
+reviewer = MoveReviewer('unused', overlay_path=sys.argv[1], game_id=sys.argv[2])
+print('owned', flush=True)
+sys.stdin.read()
+''', str(path), game_id], cwd=Path(__file__).resolve().parents[1],
+        stdout=subprocess.PIPE, stdin=subprocess.PIPE, text=True)
+    try:
+        assert child.stdout.readline().strip() == 'owned'
+        with pytest.raises(JournalInUseError, match='active owner'):
+            MoveReviewer('unused', overlay_path=tmp_path / 'other.json', game_id=game_id)
+    finally:
+        child.kill()
+        child.communicate(timeout=5)
+    reviewer = MoveReviewer('unused', overlay_path=tmp_path / 'recovered.json', game_id=game_id)
+    assert reviewer.close()
+    again = MoveReviewer('unused', overlay_path=tmp_path / 'again.json', game_id=game_id)
+    assert again.close()
+
+
+def test_report_retries_then_recovers_from_retained_journal(tmp_path, monkeypatch):
+    import errno
+    import analysis.move_reviewer as module
+
+    real_write = module._write_atomic
+    failure = Mock(side_effect=[PermissionError('permission denied'), OSError(errno.ENOSPC, 'disk full')])
+    monkeypatch.setattr(module, '_write_atomic', failure)
+    reviewer = MoveReviewer('unused', overlay_path=tmp_path / 'overlay.json')
+    reviewer.finish_game('1-0')
+    reviewer.finish()
+    messages = []
+    while (message := reviewer.results.get(timeout=3)) is not None:
+        messages.append(message)
+    assert failure.call_count == 2
+    assert all('Не удалось записать отчёт' in message for message in messages)
+    assert not reviewer.report_path.exists()
+    assert reviewer.close()
+    transient = Mock(side_effect=[PermissionError('replace temporarily blocked'), None])
+
+    def flaky_write(path, content):
+        transient()
+        return real_write(path, content)
+
+    monkeypatch.setattr(module, '_write_atomic', flaky_write)
+    recovered = MoveReviewer('unused', overlay_path=tmp_path / 'new.json', game_id=reviewer.game_id)
+    try:
+        recovered.finish()
+        first = recovered.results.get(timeout=3)
+        assert 'Не удалось записать' in first
+        assert 'Отчёт судьи сохранён:' in recovered.results.get(timeout=3)
+        assert recovered.results.get(timeout=3) is None
+        assert transient.call_count == 2
+        assert 'Result: 1-0' in recovered.report_path.read_text(encoding='utf-8')
+    finally:
+        recovered.close()

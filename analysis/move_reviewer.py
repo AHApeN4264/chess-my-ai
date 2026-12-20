@@ -17,6 +17,8 @@ import chess
 import chess.engine
 import chess.svg
 
+from analysis.journal_lock import acquire
+
 
 @dataclass(frozen=True)
 class Review:
@@ -125,24 +127,29 @@ class MoveReviewer:
         self._finishing = False
         self._engine = None
         self._latest = None
-        with closing(self._connect()) as db, db:
-            db.executescript('''
-                CREATE TABLE IF NOT EXISTS game (
-                    id INTEGER PRIMARY KEY CHECK(id=1), result TEXT
-                );
-                INSERT OR IGNORE INTO game(id) VALUES (1);
-                CREATE TABLE IF NOT EXISTS jobs (
-                    event_id TEXT PRIMARY KEY, ply INTEGER NOT NULL UNIQUE,
-                    before TEXT NOT NULL, after TEXT NOT NULL, uci TEXT NOT NULL,
-                    payload TEXT NOT NULL, state TEXT NOT NULL
-                      CHECK(state IN ('PENDING','PROCESSING','DONE','FAILED')),
-                    review TEXT, engine TEXT, error TEXT, processed_at TEXT
-                );
-            ''')
-            db.execute("UPDATE jobs SET state='PENDING' WHERE state='PROCESSING'")
-            self._terminal = db.execute('SELECT result FROM game').fetchone()[0] is not None
-        self._thread = threading.Thread(target=self._run, name='move-review-engine', daemon=True)
-        self._thread.start()
+        self._ownership = acquire(self.journal_path.with_suffix('.lock'))
+        try:
+            with closing(self._connect()) as db, db:
+                db.executescript('''
+                    CREATE TABLE IF NOT EXISTS game (
+                        id INTEGER PRIMARY KEY CHECK(id=1), result TEXT
+                    );
+                    INSERT OR IGNORE INTO game(id) VALUES (1);
+                    CREATE TABLE IF NOT EXISTS jobs (
+                        event_id TEXT PRIMARY KEY, ply INTEGER NOT NULL UNIQUE,
+                        before TEXT NOT NULL, after TEXT NOT NULL, uci TEXT NOT NULL,
+                        payload TEXT NOT NULL, state TEXT NOT NULL
+                          CHECK(state IN ('PENDING','PROCESSING','DONE','FAILED')),
+                        review TEXT, engine TEXT, error TEXT, processed_at TEXT
+                    );
+                ''')
+                db.execute("UPDATE jobs SET state='PENDING' WHERE state='PROCESSING'")
+                self._terminal = db.execute('SELECT result FROM game').fetchone()[0] is not None
+            self._thread = threading.Thread(target=self._run, name='move-review-engine', daemon=True)
+            self._thread.start()
+        except BaseException:
+            self._ownership.close()
+            raise
 
     def _connect(self):
         return sqlite3.connect(self.journal_path, timeout=0.5)
@@ -193,6 +200,12 @@ class MoveReviewer:
             self._finishing = True
             self._wake.set()
 
+    def _take_engine(self):
+        # Whichever thread detaches this engine owns its final shutdown.
+        with self._lock:
+            engine, self._engine = self._engine, None
+            return engine
+
     def _release_engine(self, engine, *, graceful=False):
         if engine is None:
             return
@@ -221,7 +234,9 @@ class MoveReviewer:
             first = not self._stop.is_set()
             self._stop.set()
             self._wake.set()
-            engine = self._engine
+            engine = None
+            if first:
+                engine, self._engine = self._engine, None
         if first:
             self._release_engine(engine)
         self._thread.join(timeout=4.0)
@@ -274,20 +289,20 @@ class MoveReviewer:
             try:
                 if self._stop.is_set():
                     break
-                if self._engine is None:
+                with self._lock:
+                    engine = self._engine
+                if engine is None:
                     engine = chess.engine.SimpleEngine.popen_uci(self.stockfish, timeout=2)
                     with self._lock:
                         self._engine = engine
                 if self._stop.is_set():
                     break
-                item = _evaluate(self._engine, board.copy(stack=True), move)
-                identity = self._engine.id
+                item = _evaluate(engine, board.copy(stack=True), move)
+                identity = engine.id
                 version = identity.get('name') if isinstance(identity, dict) else None
             except (OSError, chess.engine.EngineError, TimeoutError, ValueError,
                     KeyError, TypeError, IndexError) as exc:
-                self._release_engine(self._engine)
-                with self._lock:
-                    self._engine = None
+                self._release_engine(self._take_engine())
                 if self._stop.is_set():
                     break
                 message = f'{type(exc).__name__}: {exc}'
@@ -314,6 +329,7 @@ class MoveReviewer:
             with closing(self._connect()) as db:
                 db.row_factory = sqlite3.Row
                 reported = None
+                failed_result = None
                 while not self._stop.is_set():
                     self._wake.clear()
                     row = self._take(db)
@@ -326,23 +342,31 @@ class MoveReviewer:
                         pending = db.execute("SELECT 1 FROM jobs WHERE state='PENDING'").fetchone()
                     if pending:
                         continue
-                    if (finished or result is not None) and reported != (result or '*'):
-                        try:
-                            self._report(db, result or '*')
-                        except (OSError, ValueError, TypeError) as exc:
-                            self.results.put(f'Не удалось записать отчёт: {exc}')
-                        reported = result or '*'
+                    target = result or '*'
+                    if (finished or result is not None) and target not in (reported, failed_result):
+                        for attempt in range(1, 3):
+                            try:
+                                self._report(db, target)
+                            except (OSError, ValueError, TypeError) as exc:
+                                self.results.put(f'Не удалось записать отчёт ({attempt}/2): {exc}')
+                                if attempt == 2:
+                                    failed_result = target
+                            else:
+                                reported = target
+                                break
                     if finished:
                         break
                     self._wake.wait(.15)
         except Exception as exc:
             self.results.put(f'Судья · критический отказ рабочего потока: {type(exc).__name__}: {exc}')
         finally:
-            self._release_engine(self._engine, graceful=not self._stop.is_set())
-            with self._lock:
-                self._engine = None
-                self._finishing = True
-            self.results.put(None)
+            try:
+                self._release_engine(self._take_engine(), graceful=not self._stop.is_set())
+            finally:
+                with self._lock:
+                    self._finishing = True
+                self._ownership.close()
+                self.results.put(None)
 
     def _report(self, db, result):
         items, failures = [], []
