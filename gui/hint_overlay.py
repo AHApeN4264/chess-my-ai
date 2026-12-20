@@ -357,6 +357,11 @@ class Overlay:
                             tuple(str(row.get("uci") or row.get("san") or "")
                                   for row in list(h.get("alternatives") or [])[:3]
                                   if isinstance(row, dict)))
+                    elif h.get("kind") in ("review", "review_status"):
+                        key = (h.get("kind"), h.get("status"), h.get("fen"),
+                               h.get("played_uci"), h.get("best_uci"), h.get("rating"),
+                               h.get("category"), h.get("detail"), h.get("better_line"),
+                               tuple(h.get("board") or ()), h.get("flipped"))
                     else:
                         key = (h.get("uci"), h.get("fen"), h.get("ts"))
                 except Exception:

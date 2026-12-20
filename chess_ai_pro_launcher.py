@@ -1249,7 +1249,7 @@ class ScreenAutoLauncher:
                 analyzer = getattr(player, "_strength_analyzer", None) if player is not None else None
                 if analyzer is None:
                     try:
-                        from analysis.inner_elo import OpponentStrengthAnalyzer as _OSA
+                        from inner_elo import OpponentStrengthAnalyzer as _OSA
                         analyzer = _OSA()
                     except Exception:
                         analyzer = None
@@ -2885,8 +2885,9 @@ class ScreenAutoLauncher:
         if not stockfish or not Path(stockfish).is_file():
             self._review_status.set("Укажите Stockfish через CHESS_STOCKFISH_PATH")
             return
-        review_path = (Path(__file__).resolve().parent / "data" / "autoplay"
-                       / f"review_{os.getpid()}_{time.time_ns()}.json")
+        review_dir = ScreenAutoPlayer._resolve_runtime_data_dir(
+            Path(__file__).resolve().parent, hint_mode=False)
+        review_path = review_dir / f"review_{os.getpid()}_{time.time_ns()}.json"
         reviewer = MoveReviewer(stockfish, overlay_path=review_path)
         self._review_overlay_proc = None
         try:
@@ -2962,7 +2963,6 @@ class ScreenAutoLauncher:
                 reviewer.results.put(f"Наблюдение · {exc}")
             finally:
                 self._review_player = None
-                self.root.after(0, self.refresh_player_style)
                 reviewer.finish()
 
         self._review_thread = threading.Thread(
@@ -2991,11 +2991,11 @@ class ScreenAutoLauncher:
             self._stop_review_overlay()
             return
         self._review_stop.set()
-        self._review_session.close()
-        self._stop_review_overlay()
         player = self._review_player
         if player is not None:
             player.stop_event.set()
+        self._review_session.close()
+        self._stop_review_overlay()
         self._review_button.configure(text="Останавливаю…", state="disabled")
 
     def _poll_move_review(self):
@@ -3044,6 +3044,7 @@ class ScreenAutoLauncher:
                 reviewer.close()
                 self._stop_review_overlay()
                 self._review_session = None
+                self.refresh_player_style()
                 self._review_button.configure(text="Запустить судью", state="normal")
                 self._sync_hint_controls()
                 return
@@ -4451,7 +4452,13 @@ class ScreenAutoLauncher:
         self._stop_from_ctrl_c()
 
     def on_close(self):
+        if getattr(self, "_closing", False):
+            return
+        self._closing = True
         self._stop_move_review()
+        review_thread = getattr(self, "_review_thread", None)
+        if review_thread is not None and review_thread.is_alive():
+            review_thread.join(timeout=2.0)
         self._stop_review_overlay()
         try:
             self._save_launcher_settings()
