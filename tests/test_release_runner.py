@@ -60,3 +60,27 @@ def test_fail(broken_teardown): assert False
     for line in ('EXECUTED: 2', 'PASSED: 0', 'FAILED: 0', 'ERRORS: 2'):
         assert line in run.stdout.splitlines()
     assert 'RuntimeError: teardown failure' in run.stdout
+
+
+def test_subtest_failure_folds_into_one_parent_item(tmp_path):
+    import pytest
+    if int(pytest.__version__.split('.')[0]) < 9:
+        pytest.skip('native pytest subtests require pytest >= 9')
+    run = run_suite(tmp_path, '''
+import unittest
+class TestSubtests(unittest.TestCase):
+    def test_parent(self):
+        with self.subTest('passing'):
+            assert True
+        with self.subTest('failing'):
+            assert False
+        with self.subTest('skipping'):
+            self.skipTest('not applicable')
+    def test_parent_with_skip_only(self):
+        with self.subTest('skipping'):
+            self.skipTest('not applicable')
+''')
+    assert run.returncode == 1
+    for line in ('EXECUTED: 2', 'PASSED: 1', 'FAILED: 1', 'ERRORS: 0', 'SKIPPED: 0',
+                 'SUBTEST REPORTS FAILED: 1', 'SUBTEST REPORTS SKIPPED: 2'):
+        assert line in run.stdout.splitlines()
