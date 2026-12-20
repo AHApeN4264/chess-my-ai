@@ -1,0 +1,20 @@
+name: Release smoke tests
+on: [push, pull_request]
+jobs:
+  smoke:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements-test.txt python-chess==1.999
+      - run: python -m compileall -q analysis runtime_diagnostics.py config.py tools/run_tests.py chess_ai_pro_launcher.py screen_autoplay.py screen_autoplay_unified.py
+      - run: python tools/run_tests.py --quiet --suite tests/test_release_runner.py
+      - run: python tools/run_tests.py --quiet --suite tests/test_release_startup.py
+      - run: python tools/run_tests.py --quiet --suite tests/test_release_diagnostics.py
+      - run: python tools/run_tests.py --quiet --suite tests/test_release_elo_storage.py
+      - run: python tools/run_tests.py --quiet --suite tests/test_move_reviewer.py
