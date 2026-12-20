@@ -36,8 +36,7 @@ root search, from the mover's perspective. It shows the minimum achieved
 search depth and marks alternative moves uncertain below depth 10. The loss
 bands use Stockfish's WDL estimate as a heuristic, not a calibrated estimate
 of player skill; no Brilliant label is claimed. HTML covers reviewed moves,
-not every unreviewed move of a game. A failed job is diagnosed; a later move
-can restart Stockfish. No retry of the failed job or persistent queue is provided.
+not every unreviewed move of a game. The second pass adds bounded engine recovery and a retained per-game journal (below).
 
 ## Release gates still open
 
@@ -48,3 +47,67 @@ There is no verified latency baseline. OCR and some optional launcher report
 imports still reference modules absent from this checkout. Validate ELO
 recovery/concurrency and JSON/SQLite agreement independently of the tested
 same-key JSON replay guard. Do not treat smoke success as release approval.
+
+## Second pass: retained reviews and manual sync
+
+`judge_reports/<game UUID>.sqlite3` is the source of truth for one review
+session. A successful enqueue commits the root, replay history, before/after
+FEN, ply and UCI before submitting to Stockfish. Garbage or a failed UCI
+response is never counted as a completed evaluation. Two attempts are allowed
+for recoverable errors; a missing executable is recorded without retry.
+Exit during analysis leaves pending work, and reopening recovers interrupted
+`PROCESSING` rows. The generated report uses the same game UUID and is replaced
+atomically only when its contents change. Durable rows are retained even when
+report generation fails. A new observer does not silently resume a previous
+game; recover explicitly **after closing the owning launcher**:
+
+```text
+python -m analysis.move_reviewer data/autoplay/judge_reports/<game UUID>.sqlite3 --stockfish <path>
+```
+
+This is a single-owner journal, not a multiworker queue. There is no automatic
+retention or deletion. Failed rows remain failed and are listed in HTML.
+Journal creation and per-move writes can fail on an unwritable/full volume;
+failures are surfaced rather than pretending the move was journaled. Runtime
+paths and HTML remain local. Avoid adding journals from custom runtime paths to Git.
+
+The hint worker acknowledges the manual request with its original ID, records
+when it received it, then publishes checking and the final result. The GUI
+ignores replies for earlier requests; repeated clicks while a request is
+pending do not enqueue a second one. The protocol does not turn a provisional
+recognition into proof of whose turn it is.
+
+### Original collection error inventory (34 modules)
+
+- `torch` absent (11): `advanced_features`, `conversion`, `dashboard_perf`,
+  `engine`, `fasteval`, `model`, `policy_alignment`, `search_deadline_reliability`,
+  `search_regressions`, `v11_transfer`, `v6_fast_regression`.
+- `tkinter` absent (2): `diagnostic_safe_mode`, `hint_wait_runtime`.
+- `DISPLAY` absent at PyAutoGUI import (21): `click_modes`, `fantasy_skins`,
+  `game_lifecycle`, `hint_observer_recovery`, `hint_screen_fast_path`,
+  `hint_user_move`, `input_recovery`, `live_replay`, `realtime_autoplay`,
+  `realtime_e2e_fullgame`, `realtime_freshness`, `realtime_recovery_regressions`,
+  `recovery_controller`, `runtime_races`, `runtime_repairs`, `screen_authority`,
+  `screen_board_style_templates`, `screen_stability`, `startup_regression`,
+  `stockfish_engine`, `strength_elo`.
+
+After separating display-dependent input from module import, only
+`test_click_modes.py` still requires `DISPLAY` during local collection. That
+module imports the real desktop backend directly. Ubuntu Actions uses Xvfb;
+only the full job installs CPU PyTorch. The new launcher IPC test additionally
+requires the real Tkinter module (it does not create a window). Behind the old
+Tk import failure were missing `gui.clipboard` and `gui.desktop_theme` modules;
+both are now implemented. The full job runs collected tests even if a module
+fails to collect, retains a nonzero exit, and bounds individual test runtime.
+
+### Windows acceptance (interactive, not CI)
+
+Use an allowed local board, a real Stockfish binary and a fresh test profile.
+Run `tools/windows_review_acceptance.ps1` to verify the prerequisites and run
+the deterministic contracts first. Then start the launcher, confirm a move under
+100% and non-100% scaling, move the window, lose and regain focus, check arrow
+stability and manual sync in both turns, and finish games by mate and draw. Open
+the resulting HTML after closing the launcher. Repeat shutdown during live
+analysis and during a capture/Vision wait; verify the specific child PIDs have
+exited without affecting any unrelated Stockfish instance. Reopen a retained
+journal with the launcher stopped. A passing script is not interactive acceptance.

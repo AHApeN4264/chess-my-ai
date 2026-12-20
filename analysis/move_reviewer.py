@@ -30,6 +30,9 @@ class Review:
     detail: str
     better_line: str
     depth: int
+    best_score: str = ""
+    played_score: str = ""
+    expected_score_loss: float | None = None
 
 
 def _write_atomic(path, data):
@@ -96,7 +99,7 @@ def _evaluate(engine, board, move):
     detail = (f'{ideal} → {actual} · depth {depth} · expected score loss '
               f'{loss:.1%}' + (f' · {outcome.termination.name}: {outcome.result()}' if outcome else ''))
     return Review(before, board.fen(), move.uci(), pv[0].uci(), san, rating,
-                  category, detail, line, depth)
+                  category, detail, line, depth, str(ideal), str(actual), loss)
 
 
 class MoveReviewer:
@@ -107,7 +110,8 @@ class MoveReviewer:
     """
 
     def __init__(self, stockfish, *, overlay_path, game_id=None):
-        self.stockfish = str(stockfish)
+        self.stockfish = ([str(arg) for arg in stockfish]
+                          if isinstance(stockfish, (list, tuple)) else str(stockfish))
         self.overlay_path = Path(overlay_path)
         self.game_id = UUID(str(game_id)).hex if game_id is not None else uuid4().hex
         directory = self.overlay_path.parent / 'judge_reports'
@@ -361,7 +365,13 @@ class MoveReviewer:
             parts.extend(f'<p>{escape(move)}: {escape(reason or "Unknown error")}</p>'
                          for move, reason in failures)
         parts.append('</html>')
-        _write_atomic(path, '\n'.join(parts))
+        html = '\n'.join(parts)
+        try:
+            previous = path.read_text(encoding='utf-8')
+        except (FileNotFoundError, UnicodeError):
+            previous = None
+        if previous != html:
+            _write_atomic(path, html)
         self.results.put(f'Отчёт судьи сохранён: {path}')
 
 

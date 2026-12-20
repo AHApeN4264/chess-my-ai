@@ -176,3 +176,78 @@ def test_close_exception_uses_owned_transport_and_still_joins(tmp_path):
     assert not reviewer._thread.is_alive()
     engine.transport.kill.assert_called()
     assert reviewer.close()
+
+
+def test_corrupt_pending_payload_is_reported_not_retried(tmp_path):
+    from contextlib import closing
+    path = tmp_path / 'overlay.json'
+    reviewer = MoveReviewer('unused', overlay_path=path)
+    reviewer.close()
+    with closing(reviewer._connect()) as db, db:
+        db.execute("INSERT INTO jobs(event_id,ply,before,after,uci,payload,state) "
+                   "VALUES ('broken',0,'','','e2e4','{','PENDING')")
+    recovered = MoveReviewer('unused', overlay_path=path, game_id=reviewer.game_id)
+    try:
+        recovered.finish()
+        notices = []
+        while (item := recovered.results.get(timeout=3)) is not None:
+            notices.append(item)
+        failed, = _journal_rows(recovered)
+        assert failed[0] == 'FAILED' and 'Invalid journal entry' in failed[1]
+        assert 'Failed or unreadable evaluations' in recovered.report_path.read_text(encoding='utf-8')
+    finally:
+        recovered.close()
+
+
+def test_close_reports_join_timeout_without_removing_live_overlay(tmp_path):
+    path = tmp_path / 'overlay.json'
+    reviewer = MoveReviewer('unused', overlay_path=path)
+    reviewer.close()
+    path.write_text('{}', encoding='utf-8')
+    thread = Mock()
+    thread.is_alive.return_value = True
+    reviewer._thread = thread
+    assert not reviewer.close()
+    thread.join.assert_called_once_with(timeout=4.0)
+    assert path.is_file()
+    thread.is_alive.return_value = False
+    assert reviewer.close()
+    assert not path.exists()
+
+
+def test_close_during_real_uci_subprocess_analysis(tmp_path):
+    """Exercise python-chess transport and process reaping with a UCI fixture."""
+    import sys
+    import time
+    marker = tmp_path / 'analysing'
+    program = tmp_path / 'uci_fixture.py'
+    program.write_text('''
+import pathlib
+import sys
+import time
+for line in sys.stdin:
+    line = line.strip()
+    if line == 'uci':
+        print('id name Local UCI fixture\\nuciok', flush=True)
+    elif line == 'isready':
+        print('readyok', flush=True)
+    elif line.startswith('go '):
+        pathlib.Path(sys.argv[1]).touch()
+        time.sleep(20)
+''', encoding='utf-8')
+    reviewer = MoveReviewer([sys.executable, '-u', program, marker],
+                            overlay_path=tmp_path / 'overlay.json')
+    board = chess.Board()
+    try:
+        assert reviewer.submit(board, board.parse_san('e4'))
+        deadline = time.monotonic() + 3
+        while not marker.exists() and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert marker.exists()
+        engine = reviewer._engine
+        assert engine is not None
+        assert reviewer.close()
+        assert isinstance(engine.returncode.result(timeout=3), int)
+        assert _journal_rows(reviewer) == [('PENDING', None)]
+    finally:
+        reviewer.close()
