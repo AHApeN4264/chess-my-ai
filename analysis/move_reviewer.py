@@ -363,3 +363,37 @@ class MoveReviewer:
         parts.append('</html>')
         _write_atomic(path, '\n'.join(parts))
         self.results.put(f'Отчёт судьи сохранён: {path}')
+
+
+def main():
+    """Resume one journal after the owning launcher has exited."""
+    import argparse
+    parser = argparse.ArgumentParser(description=main.__doc__)
+    parser.add_argument('journal', type=Path)
+    parser.add_argument('--stockfish', required=True)
+    args = parser.parse_args()
+    journal = args.journal.resolve()
+    try:
+        game_id = UUID(journal.stem).hex
+        if journal.suffix != '.sqlite3' or journal.name != f'{game_id}.sqlite3' or not journal.is_file():
+            raise ValueError('expected an existing <game UUID>.sqlite3 journal')
+        if journal.parent.name != 'judge_reports':
+            raise ValueError('journal must reside in its original judge_reports directory')
+        reviewer = MoveReviewer(args.stockfish, overlay_path=journal.parent.parent / f'recovery-{uuid4().hex}.json',
+                                game_id=game_id)
+    except (ValueError, OSError, sqlite3.Error) as exc:
+        parser.exit(2, f'Cannot open review journal: {exc}\n')
+    reviewer.finish()
+    try:
+        while (item := reviewer.results.get()) is not None:
+            if isinstance(item, str):
+                print(item)
+        with closing(reviewer._connect()) as db:
+            incomplete = db.execute("SELECT COUNT(*) FROM jobs WHERE state != 'DONE'").fetchone()[0]
+        return 0 if reviewer.report_path.is_file() and not incomplete else 1
+    finally:
+        reviewer.close()
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

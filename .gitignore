@@ -28,3 +28,8 @@ Thumbs.db
 #   data/evolution/, data/model_lab/, data/matches/, data/perf/,
 #   data/eval/, data/knowledge/, promotion ledger, model registry,
 #   match history, reports/*.json, archive/ manifests.
+
+# Local move-review snapshots and per-game journals/reports.
+/data/autoplay/review_*.json
+/data/autoplay/judge_reports/
+/data/autoplay/hints/manual-turn-sync.*
