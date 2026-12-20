@@ -111,3 +111,66 @@ the resulting HTML after closing the launcher. Repeat shutdown during live
 analysis and during a capture/Vision wait; verify the specific child PIDs have
 exited without affecting any unrelated Stockfish instance. Reopen a retained
 journal with the launcher stopped. A passing script is not interactive acceptance.
+
+## Third pass: comparing failures without assuming a green baseline
+
+The clean baseline is `6c96dd22887bf9f854af8ccfdcfd54171174554e`.
+In identical local Python 3.11.2 environments *without* X11/Tk/PyTorch, native
+collection at the base found 438 cases and 47 collection errors; incoming head
+`a900589` found 1,303 cases and 15 errors. This is **not** a CPU-PyTorch/Xvfb
+behavioral comparison. In particular the old eager `BEST_MODEL_PATH` check can
+prevent a baseline case from reaching its test body; such cases are unknown,
+not passes and not proven regressions.
+
+The full Ubuntu job now runs the **same** harness twice (clean archive of each
+revision, shared Python environment, Xvfb and engine configuration) and uploads
+`base.log`, `branch.log`, both JUnit files and `comparison.tsv` as
+`baseline-and-candidate`, even when the candidate exits nonzero. The table
+joins by JUnit classname and test name. Matching failures require matching
+messages to be provisionally classified `PRE_EXISTING`; missing rows and
+changed errors remain `UNKNOWN`. This is not a substitute for root-cause
+review. The job's status still reflects the candidate's result.
+
+Native pytest can print a failed call and a teardown error for one test item,
+and can count failures from multiple unittest subtests. The custom summary
+counts each parent node ID once (`ERRORS` > `FAILED` > `SKIPPED` > `PASSED`),
+prints subtest reports separately, and does not claim equality with the native
+per-report totals. A skipped subtest alone does not skip the parent.
+
+| Reproduced or inspected case | Classification / action |
+| --- | --- |
+| `test_clean_config_without_model` | Eager `config.DEVICE` caused PyTorch initialization with it installed. Lazy legacy attribute; exact startup test retained. |
+| `test_post_api_ai_move`, `test_post_api_hint`, `test_post_api_set_models` | `ASSET_REQUIRED` for the original NNUE success requests. Added real Stockfish and invalid-model HTTP coverage rather than changing expected status codes. |
+| UCI deadline tests with injected `DelayedPolicyEvaluator` | Test exercised UCI scheduling, not weight loading. Injected evaluators no longer require an unrelated V15 file; normal UCI loads stay strict. |
+| `TestStockfishWrappers` and `test_strength_elo` engine classes | Wrong OS executable and class-level call to instance `skipTest`. Use the configured or installed real binary; broken configured/startable paths do not pass as skips. |
+| `TestGateRecovery::test_logged_qxh5_frame_is_not_adopted_as_the_tracked_position` | `ASSET_REQUIRED`: depends on an ignored capture under `logs/autoplay/input_debug`. If supplied, the original assertions still run. |
+| `TestRealtimeProfiles::test_unified_wait_for_opponent_move_handles_{empty,missing}_baseline` | `TEST_DEFECT`: named an absent `tools.legacy` module. Correct root entry point; it needs Tk and a display. |
+| `TestOverlayIdentity`, `test_covered_board_reports_covering_window`, foreground scan and Discord/Roblox HWND tests | `ENVIRONMENT` on Linux: Win32-only production gates. Routed selected assertions to Windows CI, not implemented as fake global platform state. |
+
+No checkpoint binaries are tracked and GitHub release listing returned no
+releases. `launcher.py` validates a local V8 checkpoint or trains one using
+its existing teacher/resume flow; it does not provide evidence of published
+V10, V15 or `best.pt` downloads. Only tests with an identified real asset
+requirement have been reclassified; the remaining historical failures are
+not waived. For an asset-backed run, install the named checkpoint in the
+original location, then rerun the same test node. Do not create placeholder
+weight files or commit local models or captured user windows.
+
+Journal recovery now enforces single-owner access through a nonblocking
+OS lock on a persistent sibling `.lock` file. The file itself is not evidence
+of ownership and must not be deleted while a process is active. Both normal
+shutdown and process exit release the advisory lock. Report generation
+makes at most two attempts per terminal result in one worker; explicit
+recovery can rebuild the same HTML afterward without modifying saved scores.
+
+A focused local run of the five requested realtime/recovery/startup modules at
+the incoming head produced 264 passes, 50 failures, 1 skip and 20 passing
+subtests. The [per-test triage](realtime-pass3-triage.tsv) records the observed
+failures and separates verified fixes from unresolved symptoms. This is not
+a reconstruction of the previous Actions log: `gh run view --log` failed when
+GitHub redirected the download to a network endpoint unavailable in the sandbox.
+
+Two more fixes from this run: clock OCR now calls the existing EasyOCR reader
+instead of importing the absent `gui.screen.player_labels` wrapper; the
+search/STALL fixture injects the blocked-input gate verdict rather than
+reaching for a real broker on a synthetic controller. Both exact tests passed.

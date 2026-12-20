@@ -10,7 +10,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tarfile
+from zipfile import ZipFile
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 
@@ -18,11 +18,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def run(ref, destination, output, key):
-    archive = output / f'{key}.tar'
+    archive = output / f'{key}.zip'
     with archive.open('wb') as stream:
-        subprocess.run(['git', 'archive', ref], cwd=ROOT, stdout=stream, check=True)
-    with tarfile.open(archive) as tar:
-        tar.extractall(destination, filter='data')
+        subprocess.run(['git', 'archive', '--format=zip', ref], cwd=ROOT, stdout=stream, check=True)
+    with ZipFile(archive) as snapshot:
+        snapshot.extractall(destination)
     archive.unlink()
     harness = destination / 'tools' / '_comparison_runner.py'
     shutil.copyfile(ROOT / 'tools' / 'run_tests.py', harness)
