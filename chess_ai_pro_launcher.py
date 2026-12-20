@@ -3626,7 +3626,7 @@ class ScreenAutoLauncher:
                 "unconfirmed_position": "Позиция не подтверждена или неоднозначна.",
                 "error": "Ошибка синхронизации; проверьте журнал.",
             }
-            if state in messages:
+            if isinstance(state, str) and state in messages:
                 self.status.set(messages[state])
                 if state not in hint_sync_ipc.ACTIVE:
                     self._hint_sync_pending = None

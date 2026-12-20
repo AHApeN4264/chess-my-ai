@@ -140,6 +140,7 @@ class MoveReviewer:
                 );
             ''')
             db.execute("UPDATE jobs SET state='PENDING' WHERE state='PROCESSING'")
+            self._terminal = db.execute('SELECT result FROM game').fetchone()[0] is not None
         self._thread = threading.Thread(target=self._run, name='move-review-engine', daemon=True)
         self._thread.start()
 
@@ -184,6 +185,7 @@ class MoveReviewer:
             with closing(self._connect()) as db, db:
                 db.execute('UPDATE game SET result=? WHERE result IS NULL OR result=?',
                            (str(result), '*'))
+            self._terminal = True
             self._wake.set()
 
     def finish(self):
@@ -210,6 +212,11 @@ class MoveReviewer:
                 self.results.put(f'Stockfish · принудительная остановка не удалась: {fallback}')
 
     def close(self):
+        # A just-confirmed result gets a brief opportunity to flush normally.
+        # If it cannot, cancellation preserves the unfinished jobs for recovery.
+        if self._terminal and not self._stop.is_set() and self._thread.is_alive():
+            self.finish()
+            self._thread.join(timeout=1.0)
         with self._lock:
             first = not self._stop.is_set()
             self._stop.set()

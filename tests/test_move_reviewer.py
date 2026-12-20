@@ -251,3 +251,13 @@ for line in sys.stdin:
         assert _journal_rows(reviewer) == [('PENDING', None)]
     finally:
         reviewer.close()
+
+
+def test_close_after_terminal_flushes_report(tmp_path):
+    reviewer = MoveReviewer('unused', overlay_path=tmp_path / 'overlay.json')
+    try:
+        reviewer.finish_game('1/2-1/2')
+        assert reviewer.close()
+        assert 'Result: 1/2-1/2' in reviewer.report_path.read_text(encoding='utf-8')
+    finally:
+        reviewer.close()
