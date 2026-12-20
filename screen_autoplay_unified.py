@@ -53,10 +53,7 @@ if os.name == 'nt':
 pyautogui.PAUSE = 0.0001
 pyautogui.FAILSAFE = True
 
-try:
-    from config import BEST_MODEL_PATH
-except Exception:
-    BEST_MODEL_PATH = "models/v15_100m_a01.pt"
+from config import BEST_MODEL_PATH
 
 try:
     from engine.uci import UCIEngine

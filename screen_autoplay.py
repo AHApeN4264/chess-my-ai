@@ -41,8 +41,8 @@ if os.name == 'nt' and os.environ.get("CHESS_DIAGNOSTIC_SAFE_MODE") != "1":
 
 from config import BEST_MODEL_PATH
 from engine.search import SearchLimits
-from gui.screen.screen_authority import material_verdict, reconcile_reconstruction
-from gui.screen.runtime_diagnostics import RuntimeDiagnostics
+from screen_authority import material_verdict, reconcile_reconstruction
+from runtime_diagnostics import RuntimeDiagnostics
 
 pyautogui.PAUSE = 0.0001
 pyautogui.FAILSAFE = True
@@ -15373,10 +15373,9 @@ class ScreenAutoPlayer:
         self._elo_recorded = False
         self._elo_live_inflight = False
         try:
-            from analysis.inner_elo import OpponentStrengthAnalyzer as _OSA
+            from inner_elo import OpponentStrengthAnalyzer as _OSA
             self._strength_analyzer = _OSA(
-                store_path=(self._runtime_data_dir() / "opponent_strength.json"
-                            if self.hint_mode else None))
+                store_path=self._elo_data_dir() / "opponent_strength.json")
         except Exception:
             self._strength_analyzer = None
         try:
@@ -15394,14 +15393,13 @@ class ScreenAutoPlayer:
 
 
         try:
-            from analysis.inner_elo import OpponentProfiler as _OP
+            from inner_elo import OpponentProfiler as _OP
             self._profiler = _OP()
         except Exception:
             self._profiler = None
         try:
-            from analysis.inner_elo import load_state as _elo_load_state
-            _elo_state = (_elo_load_state(data_dir=self._runtime_data_dir())
-                          if self.hint_mode else _elo_load_state())
+            from inner_elo import load_state as _elo_load_state
+            _elo_state = _elo_load_state(data_dir=self._elo_data_dir())
             self._fast_threshold = float(
                 (_elo_state or {}).get("fast_threshold", 0.65) or 0.65)
         except Exception:
@@ -26670,7 +26668,7 @@ class ScreenAutoPlayer:
                 "CHESS_NATIVE_ADAPTER", "0")).strip().lower()
             if _mode not in ("1", "true", "yes", "on", "auto"):
                 return False
-            from gui.screen.native_adapter import NativeGameAdapter
+            from native_adapter import NativeGameAdapter
         except Exception:
             return False
         try:
@@ -30293,7 +30291,7 @@ class ScreenAutoPlayer:
             ad = getattr(self, "_native_adapter_obj", None)
             if _mode in ("1", "true", "yes", "on"):
                 if ad is None:
-                    from gui.screen.native_adapter import NativeGameAdapter
+                    from native_adapter import NativeGameAdapter
                     url = str(_os.environ.get("CHESS_NATIVE_URL",
                                               "http://127.0.0.1:5000") or
                               "http://127.0.0.1:5000")
@@ -30314,7 +30312,7 @@ class ScreenAutoPlayer:
             except Exception:
                 pass
             try:
-                from gui.screen.native_adapter import NativeGameAdapter
+                from native_adapter import NativeGameAdapter
             except Exception:
                 return ad
             try:
@@ -34996,8 +34994,7 @@ class ScreenAutoPlayer:
 
 
         try:
-            data_dir = (self._runtime_data_dir()
-                        if bool(getattr(self, "hint_mode", False)) else None)
+            data_dir = self._elo_data_dir()
             if bool(getattr(self, "_elo_live_inflight", False)):
                 return
             m = getattr(self, "_opp_model", None) or {}
@@ -35016,7 +35013,7 @@ class ScreenAutoPlayer:
 
             def _push():
                 try:
-                    from analysis.inner_elo import update_live
+                    from inner_elo import update_live
                     try:
                         extra = {}
                         m2 = getattr(self, "_elo_live_moves", None) or {}
@@ -35274,7 +35271,7 @@ class ScreenAutoPlayer:
 
     def _elo_analyze_task(self, task):
         try:
-            from analysis.inner_elo import move_quality as _move_quality
+            from inner_elo import move_quality as _move_quality
         except Exception:
             return None
         try:
@@ -35591,7 +35588,7 @@ class ScreenAutoPlayer:
     def _opponent_game_signals(self) -> dict:
 
         try:
-            from analysis.inner_elo import aggregate_game_signals
+            from inner_elo import aggregate_game_signals
         except Exception:
             return {}
         try:
@@ -36621,7 +36618,7 @@ class ScreenAutoPlayer:
         if self._observer is not None:
             return self._observer
         try:
-            from gui.screen.screen_observer import ContinuousBoardObserver
+            from screen_observer import ContinuousBoardObserver
         except Exception as exc:
             self.log(f"[observer] unavailable: {exc}")
             return None
@@ -48700,6 +48697,13 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
             return "black" if bool(flipped) else "white"
         return None
 
+    def _elo_data_dir(self):
+        configured = os.environ.get("CHESS_ELO_DIR", "").strip()
+        if not configured:
+            return self._runtime_data_dir()
+        path = Path(configured).expanduser()
+        return path if path.is_absolute() else Path(__file__).resolve().parent / path
+
     def _elo_record_result(self, res, side_override=None) -> bool:
         try:
             if bool(getattr(self, "_elo_recorded", False)):
@@ -48711,9 +48715,8 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
             side = str(side_override or getattr(self, "side", "auto") or "auto").lower()
             if side not in ("white", "black"):
                 return False
-            from analysis.inner_elo import record_game_result_full, load_state as _elo_load
-            from pathlib import Path
-            data_dir = Path(__file__).resolve().parent / "data" / "autoplay"
+            from inner_elo import record_game_result_full, load_state as _elo_load
+            data_dir = self._elo_data_dir()
             m = getattr(self, "_opp_model", None) or {}
             seen_n = int(m.get("seen", 0) or 0)
             hits = float(m.get("ponder_hits", 0) or 0)
@@ -51871,7 +51874,7 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                         continue
 
 
-                    from gui.screen.screen_selfverify import (
+                    from screen_selfverify import (
                         SelfMoveVerifier, CONFIRMED, PARTIAL, FAILED)
                     if self.stop_event.is_set():
                         self.log("[control] Stop/F8 observed before mouse execution; click cancelled")

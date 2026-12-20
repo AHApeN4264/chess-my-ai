@@ -166,7 +166,7 @@ def resolve_default_model_path():
         "No automatic substitution with older models.")
 
 
-BEST_MODEL_PATH = resolve_default_model_path()
+BEST_MODEL_PATH = V8_MODEL_PATH  # A path, not a requirement for non-NNUE modes.
 CURRENT_MODEL_PATH = os.path.join(MODELS_DIR, "current.pt")
 
 

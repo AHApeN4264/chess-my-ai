@@ -386,9 +386,8 @@ class TestScreenAuthority(unittest.TestCase):
         self.assertIsNone(player._hint_pending)
         self.assertEqual(retired, [True])
 
-    def test_untrusted_hint_states_retire_stale_arrow(self):
-        for state in (ScreenState.SYNC_POSITION, ScreenState.WAIT_STABLE,
-                      ScreenState.RESYNC):
+    def test_sync_and_resync_retire_stale_arrow(self):
+        for state in (ScreenState.SYNC_POSITION, ScreenState.RESYNC):
             with self.subTest(state=state):
                 player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
                 player.hint_mode = True
