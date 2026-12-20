@@ -18,3 +18,28 @@ jobs:
       - run: python tools/run_tests.py --quiet --suite tests/test_release_diagnostics.py
       - run: python tools/run_tests.py --quiet --suite tests/test_release_elo_storage.py
       - run: python tools/run_tests.py --quiet --suite tests/test_move_reviewer.py
+  screen-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y xvfb xauth
+      - run: python -m pip install -r requirements-test.txt python-chess==1.999 numpy opencv-python-headless mss pyautogui websocket-client requests
+      - run: xvfb-run -a python tools/run_tests.py --quiet --suite tests/test_screen_authority.py
+      - run: xvfb-run -a python tools/run_tests.py --quiet --suite tests/test_review_screen_integration.py
+  full-supported-suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y xvfb xauth stockfish
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install -r requirements-test.txt python-chess==1.999 numpy numba requests pandas ollama mss opencv-python-headless pyautogui websocket-client
+      - run: xvfb-run -a python tools/run_tests.py --quiet --continue-on-collection-errors
+        env:
+          CHESS_STOCKFISH_PATH: /usr/games/stockfish
