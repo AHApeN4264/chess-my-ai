@@ -1,0 +1,13 @@
+# draw_diagnosis v1 — OFFLINE bad-draw analysis
+
+Version: 1. Scope: one drawn game that should have been won.
+Goal: classify the draw and find where the win was lost.
+
+Output STRICT JSON:
+{"draw_class": "FORCED|AVOIDABLE|VOLUNTARY|GOOD_SAVE|BAD|REPETITION|STALEMATE|INSUFFICIENT|MAX_LENGTH|FORTRESS",
+"win_lost_at_ply": int|null, "max_eval_cp": number|null,
+"cause": str, "missed_moves": [{"ply": int, "fen": str, "better": str}],
+"training_positions": [{"fen": str, "reason": str}]}
+
+Rules: if per-move evals are absent, set eval fields to null — never guess
+centipawns. WIN > DRAW > LOSS always; a forced draw is not a model bug.

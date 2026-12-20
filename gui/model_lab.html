@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Model Lab — ChessNNUE</title>
+<style>
+body { font-family: monospace; background: #111; color: #ddd; margin: 2em; }
+.card { border: 1px solid #444; padding: 1em; margin: 1em 0; max-width: 760px; }
+.bar { background: #333; height: 12px; position: relative; }
+.bar > div { background: #6af; height: 12px; }
+.warn { color: #fa0; } .bad { color: #f66; } .good { color: #6f6; }
+</style>
+</head>
+<body>
+<h1>Model Lab</h1>
+<p>Evidence-only ratings. Lab score never replaces the &ge;70% promotion gate.</p>
+<div>
+Version A: <input id="a" value="10.3"> Version B: <input id="b" value="10.4">
+<button onclick="load()">Load</button>
+<button onclick="cmp()">Compare</button>
+</div>
+<div id="out"></div>
+<script>
+async function j(u) { const r = await fetch(u); return r.json(); }
+function subrows(s, samples) {
+  return Object.keys(s).map(k =>
+    `<div>${k}: <b>${s[k]}</b> <span class="bar" style="width:200px;display:inline-block"><div style="width:${s[k]*10}%"></div></span> <small>n=${samples[k] ?? '?'}</small></div>`
+  ).join('');
+}
+async function load() {
+  const v = document.getElementById('a').value;
+  const d = await j('/api/model_lab/card?version=' + encodeURIComponent(v));
+  const o = document.getElementById('out');
+  if (!d.success) { o.innerHTML = `<div class="warn">UNRATED — no evidence yet for ${v}</div>`; return; }
+  const r = d.rating;
+  let val = '';
+  try {
+    const vv = await j('/api/model_lab/val?version=' + encodeURIComponent(v));
+    if (vv.success) {
+      const m = vv.posthoc_val_loss || {};
+      val = `<p>Val loss (${vv.suite_kind || 'QUICK'} ${vv.suite || ''}): total <b>${m.total_val_loss}</b> policy ${m.policy_val_loss} value ${m.value_val_loss} top1 ${m.policy_top1} | train loss: <b>${vv.training_val_loss}</b> (${vv.loss_type})</p>`;
+    }
+  } catch (e) { val = '<p class="warn">val data unavailable</p>'; }
+  o.innerHTML = `<div class="card"><h2>v${d.version} — ${r.overall ?? 'UNRATED'} / 10 <small>(${r.state}, confidence ${r.confidence})</small></h2>${subrows(r.sub_scores, r.samples)}${val}<p>Elo: ${r.elo ? r.elo.estimate + ' CI ' + r.elo.ci_95 + ' n=' + r.elo.games : 'n/a (insufficient sample)'}</p><p><small>${r.note}</small></p></div>`;
+}
+async function cmp() {
+  const a = document.getElementById('a').value, b = document.getElementById('b').value;
+  const d = await j('/api/model_lab/compare?a=' + encodeURIComponent(a) + '&b=' + encodeURIComponent(b));
+  const o = document.getElementById('out');
+  if (!d.success) { o.innerHTML = '<div class="warn">need both cards</div>'; return; }
+  const h = d.head_to_head;
+  const h2h = h ? `<p>Head-to-head raw wins — A W/L/D: <b>${h.a_wld}</b> B W/L/D: <b>${h.b_wld}</b> Elo Δ: <b>${h.elo_delta}</b></p>` : '<p class="warn">Head-to-head: INSUFFICIENT DATA</p>';
+  const ii = d.improvement_index || {};
+  const iis = ii.status === 'RATED'
+    ? `<p>Overall Improvement Index ${ii.version}: <b>${ii.value_pct >= 0 ? '+' : ''}${ii.value_pct}%</b> (confidence ${ii.confidence}; shared: ${(ii.shared_categories || []).join(', ')})</p>`
+    : `<p class="warn">Improvement Index: INSUFFICIENT DATA (${ii.reason || ''})</p>`;
+  o.innerHTML = `<div class="card"><h2>${a} (${d.a_overall}) vs ${b} (${d.b_overall}) <small>(${d.data_status})</small></h2>${h2h}` +
+    d.deltas.map(x => `<div>${x.category}: ${x.a} → <b>${x.b}</b> (<span class="${x.delta_pp >= 0 ? 'good' : 'bad'}">${x.delta_pp >= 0 ? '+' : ''}${x.delta_pp} pp${x.delta_rel == null ? '' : `, ${x.delta_rel >= 0 ? '+' : ''}${x.delta_rel}% rel`}</span> <small>n=${x.n_a ?? '?'}→${x.n_b ?? '?'}</small>)</div>`).join('') + iis + '</div>';
+}
+load();
+</script>
+</body>
+</html>

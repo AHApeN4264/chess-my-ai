@@ -1,0 +1,17 @@
+# game_postmortem v1 — OFFLINE post-game analysis (never on the hot path)
+
+Version: 1. Scope: one finished game record (PGN/FEN list + engine telemetry).
+Facts only: use ONLY the provided game data and telemetry. Do not invent moves.
+
+Goal: explain why the game was won/lost/drawn and extract training positions.
+
+Input: game JSON {moves, result, per-move evals if present, council overrides}.
+Output: STRICT JSON matching schema:
+{"result_explanation": str, "decisive_moments": [{"ply": int, "fen": str,
+"why": str}], "errors": [{"ply": int, "kind": "blunder|missed_mate|bad_draw|conversion_fail|opening", "fen": str}],
+"training_positions": [{"fen": str, "reason": str}],
+"confidence": "LOW|MEDIUM|HIGH"}
+
+Rules: every FEN must come from the input or be derived by legal replay.
+No advice phrased as engine settings; NN improves only via data/targets/
+optimization/architecture/search/training — say so if asked for shortcuts.

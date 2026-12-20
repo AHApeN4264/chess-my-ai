@@ -1,0 +1,14 @@
+Stockfish license notices
+
+Stockfish is free software distributed under the GNU General Public License version 3 (GPL v3). When distributing Stockfish, include the license and the full corresponding source code, or a pointer to the source code used to generate the distributed binary. Changes to Stockfish source code must also be made available under GPL v3. The complete GPL text is provided in Copying.txt.
+
+Contributor notice
+
+By contributing to Stockfish, contributors agree that their contributions are licensed under GNU GPL v3.0.
+Source notice: https://github.com/official-stockfish/Stockfish/blob/master/CONTRIBUTING.md
+
+Neural network training data notice
+
+Stockfish uses neural networks trained on data provided by the Leela Chess Zero project. That training data is made available under the Open Database License (ODbL).
+ODbL text: https://opendatacommons.org/licenses/odbl/odbl-10.txt
+Leela Chess Zero data: https://storage.lczero.org/files/training_data

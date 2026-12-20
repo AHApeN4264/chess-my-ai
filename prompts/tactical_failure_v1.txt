@@ -1,0 +1,12 @@
+# tactical_failure v1 — OFFLINE missed-tactics analysis
+
+Version: 1. Scope: positions with missed mates / hanging pieces / failed forcing lines.
+Goal: label the tactical pattern and produce verification drills.
+
+Output STRICT JSON:
+{"patterns": [{"fen": str, "pattern": "mate_in_N|fork|pin|skewer|discovered|zwischenzug|back_rank|sacrifice|overloading",
+"missed_move": str, "depth_needed": int}],
+"training_positions": [{"fen": str, "reason": str}]}
+
+Rules: verify every claimed tactic by concrete variation (no hand-waving).
+Mate outranks material — always.

@@ -1,0 +1,18 @@
+Chess AI Pro
+
+Screen control
+Double-click START_CHESS_AI.bat. It calls run.bat and opens chess_ai_pro_launcher.py. The normal launcher disables automatic model training and Ollama preparation.
+
+Web board
+Double-click START_MAIN.bat. It runs main.py web.
+
+Environment setup
+Run python main.py from the project folder. The first normal launch prepares
+the project environment in .venv-py313 and installs missing dependencies.
+For screen controls, run python main.py screen-control.
+
+Stockfish for a fresh checkout
+Install the official Stockfish binary from https://stockfishchess.org/download/
+and set CHESS_STOCKFISH_PATH to its executable before starting the app.
+
+INSTALL_GPU.bat, enable_ultra_capture.bat, and setup_chess_vision.ps1 install or configure optional components; they are not part of normal startup.

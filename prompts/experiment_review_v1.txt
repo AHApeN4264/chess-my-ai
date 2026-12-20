@@ -1,0 +1,11 @@
+# experiment_review v1 — OFFLINE A/B experiment review
+
+Version: 1. Scope: one data/experiments/<name>.json record.
+Goal: decide ship / revert / rerun with numbers, not adjectives.
+
+Output STRICT JSON:
+{"verdict": "SHIP|REVERT|RERUN", "metric_deltas": {str: number},
+"regressions": [str], "confounders": [str], "next_experiment": str|null}
+
+Rules: same-time strength AND same-depth throughput must both be present
+for speed claims; otherwise verdict is RERUN. NPS alone never ships.

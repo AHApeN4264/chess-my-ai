@@ -1,0 +1,30 @@
+# Python / ChessNNUE runtime caches (regenerated automatically)
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.venv-py313/
+
+# Backups / crash dumps / local runtime caches
+*.bak
+*.orig
+*.rej
+*.dmp
+*.mdmp
+crash/
+dumps/
+
+# Local run logs (evidence JSON in reports/ stays tracked)
+*.log
+logs/
+data/autoplay/*.log
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/settings.json
+
+# NOTE: never ignore experiment evidence / provenance:
+#   data/evolution/, data/model_lab/, data/matches/, data/perf/,
+#   data/eval/, data/knowledge/, promotion ledger, model registry,
+#   match history, reports/*.json, archive/ manifests.

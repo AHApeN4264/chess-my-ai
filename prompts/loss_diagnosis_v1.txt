@@ -1,0 +1,13 @@
+# loss_diagnosis v1 — OFFLINE loss analysis
+
+Version: 1. Scope: one lost game.
+Goal: find the losing phase and the concrete error chain.
+
+Output STRICT JSON:
+{"losing_phase": "opening|middlegame|endgame|conversion",
+"critical_ply": int|null, "error_chain": [{"ply": int, "fen": str,
+"played": str, "should_have": str|null, "why": str}],
+"failure_reasons": [str], "training_positions": [{"fen": str, "reason": str}]}
+
+Rules: distinguish a single blunder from gradual outplaying. Only verified
+legal moves; FENs from the input game only.

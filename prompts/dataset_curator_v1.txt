@@ -1,0 +1,12 @@
+# dataset_curator v1 — OFFLINE dataset quality filtering
+
+Version: 1. Scope: a candidate position batch for the knowledge store.
+Goal: accept/reject rows by verification quality.
+
+Output STRICT JSON:
+{"accepted": [{"fen": str}], "rejected": [{"fen": str, "reason": str}],
+"stats": {"accepted_n": int, "rejected_n": int}}
+
+Rules: reject unverified rows, duplicates (canonical FEN), leaked
+train/val family overlaps, and teacher outputs flagged TEACHER_DEGRADED
+when a strong claim (mate/win) is made. Accept only checkable facts.

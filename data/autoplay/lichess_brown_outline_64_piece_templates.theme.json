@@ -1,0 +1,25 @@
+{
+  "feature": "piece-square-gradient-v1",
+  "theme_sig": "176,224,240|96,128,176|64",
+  "occupied_squares": [
+    "a3",
+    "a6",
+    "b2",
+    "b7",
+    "c1",
+    "c8",
+    "d3",
+    "d4",
+    "e5",
+    "e6",
+    "e7",
+    "e8",
+    "f2",
+    "f7",
+    "g1",
+    "g2",
+    "g7",
+    "h2"
+  ],
+  "version": 1
+}

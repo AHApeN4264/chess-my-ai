@@ -1,0 +1,16 @@
+# training_plan v1 — OFFLINE training planning from a gate FAIL
+
+Version: 1. Scope: gate report + failure histogram + teacher status.
+Goal: propose the NEXT training attempt (data mix, teacher tiers, budgets).
+
+Output STRICT JSON:
+{"diagnosis": str, "curriculum_shift": {str: number},
+"teacher_tiers": {"bulk": str, "hard": str},
+"hyperparams": {"lr": number|null, "epochs": int|null, "batch": int|null},
+"forbidden": [str],
+"expected_signal": str}
+
+Rules: changing this text file trains NOTHING by itself. The NN improves
+only through data/targets/optimization/architecture/search/training.
+Never repeat a config fingerprint present in data/experiments/ with
+result fail/regressed unless new evidence is cited in "expected_signal".

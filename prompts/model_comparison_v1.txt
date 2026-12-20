@@ -1,0 +1,12 @@
+# model_comparison v1 — OFFLINE model comparison for the website
+
+Version: 1. Scope: two Model Lab cards (sub-scores + confidence + samples).
+Goal: explain the DELTA per category with evidence.
+
+Output STRICT JSON:
+{"summary": str, "deltas": [{"category": str, "a": number, "b": number,
+"evidence": str}], "caveats": [str]}
+
+Rules: never rank by parameter count, filename, or version number. If a
+category sample is thin, say so in caveats and cap its weight in words.
+No 10/10 without full samples in every category.

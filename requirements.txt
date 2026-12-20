@@ -1,0 +1,20 @@
+python-chess>=1.999
+numpy>=2.0
+numba>=0.61
+requests>=2.31
+pandas>=2.0
+ollama>=0.6.0
+
+# PyTorch is installed by bootstrap.py with a CUDA build when available.
+# If you install requirements manually, install the appropriate PyTorch build
+# from the official PyTorch index for your GPU/driver.
+torch
+mss>=10.0
+opencv-python>=4.10
+pyautogui>=0.9.54
+websocket-client>=1.8.0
+# Arena: local Hugging Face model inference + downloads.
+transformers>=4.40
+huggingface_hub>=0.23
+safetensors>=0.4
+accelerate>=0.30
