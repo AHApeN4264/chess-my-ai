@@ -14450,6 +14450,34 @@ class RealtimeController:
                 pass
             return False
 
+    def _handle_hint_turn_sync_request(self):
+        player = self.player
+        consume = getattr(player, "_consume_hint_turn_sync_request", None)
+        if (not bool(getattr(player, "hint_mode", False))
+                or not callable(consume) or not consume()):
+            return False
+        self.broker.request_full_frame()
+        player._force_fresh_search = True
+        if not player._resync_or_halt("manual-own-turn-request"):
+            player.log(
+                "[hint-sync] live-board resync not confirmed; keeping the "
+                "current turn and waiting for more evidence")
+            return True
+        try:
+            ownership = player.turn_ownership()
+            own_turn = bool(ownership.get("our_turn", False))
+        except Exception:
+            own_turn = False
+        if own_turn:
+            player.log(
+                "[hint-sync] live position confirmed on our turn; "
+                "starting a fresh hint search")
+        else:
+            player.log(
+                "[hint-sync] live position confirmed; opponent still owns "
+                "the turn, so hints remain in watch mode")
+        return True
+
     def run(self):
         player = self.player
         if not self._initialize_until_ready("startup"):
@@ -14496,6 +14524,8 @@ class RealtimeController:
                         continue
                     player._finish_board_window_pause()
                     player._set_state("REALTIME_WAIT")
+                    continue
+                if self._handle_hint_turn_sync_request():
                     continue
                 self.apply_pending_profile()
                 self._stats_heartbeat()
@@ -29862,6 +29892,39 @@ class ScreenAutoPlayer:
             return path
         except Exception:
             return None
+
+    def _consume_hint_turn_sync_request(self):
+        configured = str(os.environ.get(
+            "CHESS_HINT_TURN_SYNC_FILE", "") or "").strip()
+        if not configured:
+            return False
+        path = Path(configured).expanduser()
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            path.unlink(missing_ok=True)
+        except FileNotFoundError:
+            return False
+        except Exception as exc:
+            try:
+                path.unlink(missing_ok=True)
+            except Exception:
+                pass
+            self.log(f"[hint-sync] invalid manual request ignored: "
+                     f"{type(exc).__name__}: {exc}")
+            return False
+        if not isinstance(payload, dict) or payload.get("request") != "sync_live_turn":
+            self.log("[hint-sync] unsupported manual request ignored")
+            return False
+        try:
+            age = max(0.0, time.time() - float(payload.get("requested_at", 0)))
+        except (TypeError, ValueError):
+            age = float("inf")
+        if age > 30.0:
+            self.log(f"[hint-sync] stale manual request ignored age={age:.1f}s")
+            return False
+        self.log(f"[hint-sync] manual live-turn synchronization requested "
+                 f"age={age * 1000.0:.0f}ms")
+        return True
 
     def _hint_square_xy(self, square):
         try:

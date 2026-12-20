@@ -637,6 +637,10 @@ class ScreenAutoLauncher:
         ttk.Checkbutton(options_actions, text="Быстрый режим", variable=self.performance_var).pack(side="left")
         self.manual_win_btn = ttk.Button(secondary_actions, text="Засчитать победу",
                                          command=self.record_manual_win, state="disabled")
+        self.manual_hint_turn_btn = ttk.Button(
+            secondary_actions, text="Мой ход · синхронизация",
+            command=self.request_hint_turn_sync, state="disabled")
+        self.manual_hint_turn_btn.pack(side="left", padx=(0, 8))
         try:
             self._term_nb.bind(
                 "<<NotebookTabChanged>>", self._on_term_tab_changed, add="+")
@@ -3156,6 +3160,8 @@ class ScreenAutoLauncher:
         env["CHESS_ELO_DIR"] = str(data_dir)
         env["CHESS_HINT_FILE"] = str(data_dir / "hint.json")
         env["CHESS_HINT_STOP_FILE"] = str(data_dir / "stop.request")
+        env["CHESS_HINT_TURN_SYNC_FILE"] = str(
+            data_dir / "manual-turn-sync.request")
         env["CHESS_STOCKFISH_PONDER"] = "1"
         env["CHESS_NATIVE_ADAPTER"] = "0"
         return root, data_dir, env
@@ -3320,6 +3326,10 @@ class ScreenAutoLauncher:
             pass
         try:
             Path(env["CHESS_HINT_FILE"]).unlink()
+        except FileNotFoundError:
+            pass
+        try:
+            Path(env["CHESS_HINT_TURN_SYNC_FILE"]).unlink()
         except FileNotFoundError:
             pass
         command = self._hint_command()
@@ -3531,6 +3541,7 @@ class ScreenAutoLauncher:
     def _sync_hint_controls(self):
         active = bool(self.running or self._hint_engine_alive()
                       or getattr(self, "_review_session", None))
+        hints_active = self._hint_engine_alive()
         try:
             self.hint_btn.config(
                 state="normal",
@@ -3539,9 +3550,38 @@ class ScreenAutoLauncher:
         except Exception:
             pass
         try:
+            self.manual_hint_turn_btn.config(
+                state="normal" if hints_active else "disabled")
+        except Exception:
+            pass
+        try:
             self.stop_btn.config(state="normal" if active else "disabled")
         except Exception:
             pass
+
+    def request_hint_turn_sync(self):
+        if not self._hint_engine_alive():
+            self.status.set("Сначала запустите подсказки.")
+            return False
+        try:
+            _, _, env = self._hint_process_environment()
+            request_path = Path(env["CHESS_HINT_TURN_SYNC_FILE"])
+            payload = {"requested_at": time.time(), "request": "sync_live_turn"}
+            temporary = request_path.with_name(request_path.name + ".tmp")
+            temporary.write_text(
+                json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            os.replace(temporary, request_path)
+            self._worker_log(
+                "[launcher] manual own-turn request queued for live-board resync")
+            self.status.set(
+                "Перепроверяю живую доску; подсказка появится после подтверждения моего хода.")
+            return True
+        except Exception as exc:
+            self._worker_log(
+                f"[launcher-error] own-turn sync request failed: "
+                f"{type(exc).__name__}: {exc}")
+            self.status.set(f"Не удалось запросить синхронизацию: {exc}")
+            return False
 
     def _start_hint_overlay(self):
         try:

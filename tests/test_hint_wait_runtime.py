@@ -23,6 +23,50 @@ from tests.test_live_replay import ReplayPlayer, paint
 
 
 class HintWaitRuntimeTests(unittest.TestCase):
+    def test_manual_turn_sync_request_is_consumed_once_and_stale_requests_are_ignored(self):
+        player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+        player.log = Mock()
+        with TemporaryDirectory() as folder:
+            request_path = Path(folder) / "manual-turn-sync.request"
+            with patch.dict(os.environ, {
+                    "CHESS_HINT_TURN_SYNC_FILE": str(request_path)}):
+                request_path.write_text(json.dumps({
+                    "request": "sync_live_turn",
+                    "requested_at": time.time(),
+                }), encoding="utf-8")
+                self.assertTrue(player._consume_hint_turn_sync_request())
+                self.assertFalse(request_path.exists())
+                self.assertFalse(player._consume_hint_turn_sync_request())
+                request_path.write_text(json.dumps({
+                    "request": "sync_live_turn",
+                    "requested_at": time.time() - 31,
+                }), encoding="utf-8")
+                self.assertFalse(player._consume_hint_turn_sync_request())
+                self.assertFalse(request_path.exists())
+
+    def test_manual_turn_sync_requests_fresh_frame_without_overriding_turn(self):
+        import screen_autoplay as rt
+
+        player = SimpleNamespace(
+            hint_mode=True,
+            _consume_hint_turn_sync_request=Mock(return_value=True),
+            _resync_or_halt=Mock(return_value=True),
+            turn_ownership=Mock(return_value={"our_turn": False}),
+            log=Mock(),
+        )
+        controller = rt.RealtimeController.__new__(rt.RealtimeController)
+        controller.player = player
+        controller.broker = SimpleNamespace(request_full_frame=Mock())
+
+        self.assertTrue(controller._handle_hint_turn_sync_request())
+        controller.broker.request_full_frame.assert_called_once_with()
+        player._resync_or_halt.assert_called_once_with(
+            "manual-own-turn-request")
+        self.assertTrue(player._force_fresh_search)
+        player.log.assert_called_once()
+        self.assertIn("opponent still owns", player.log.call_args.args[0])
+        self.assertFalse(hasattr(player, "board"))
+
     def test_provisional_opponent_hint_is_tagged_as_prediction(self):
         import screen_autoplay as rt
 
@@ -903,6 +947,25 @@ class EngineBoundaryRuntimeTests(unittest.TestCase):
 
 
 class LauncherHintStartTests(unittest.TestCase):
+    def test_manual_turn_button_writes_one_shot_sync_request(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            data_dir = root / "hints"
+            data_dir.mkdir()
+            request_path = data_dir / "manual-turn-sync.request"
+            launcher = ScreenAutoLauncher.__new__(ScreenAutoLauncher)
+            launcher._hint_engine_proc = SimpleNamespace(poll=lambda: None)
+            launcher._hint_process_environment = Mock(return_value=(
+                root, data_dir, {"CHESS_HINT_TURN_SYNC_FILE": str(request_path)}))
+            launcher._worker_log = Mock()
+            launcher.status = SimpleNamespace(set=Mock())
+
+            self.assertTrue(launcher.request_hint_turn_sync())
+            payload = json.loads(request_path.read_text(encoding="utf-8"))
+            self.assertEqual(payload["request"], "sync_live_turn")
+            self.assertGreater(payload["requested_at"], 0)
+            self.assertIn("Перепроверяю", launcher.status.set.call_args.args[0])
+
     def test_review_overlay_is_stopped_when_session_is_already_finished(self):
         launcher = ScreenAutoLauncher.__new__(ScreenAutoLauncher)
         process = SimpleNamespace(
