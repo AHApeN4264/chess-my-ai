@@ -45739,8 +45739,7 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
             if reader is not None:
                 for image in ocr_images:
                     try:
-                        from gui.screen.player_labels import read_ocr
-                        out = read_ocr(reader,
+                        out = reader.readtext(
                             image, detail=1, paragraph=False,
                             allowlist="0123456789:.")
                         texts = [str(t[1]) for t in (out or [])

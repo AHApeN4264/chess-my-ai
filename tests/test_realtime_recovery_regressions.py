@@ -1112,9 +1112,10 @@ class TestGateRecovery(unittest.TestCase):
         player._occupancy_board_score = ScreenAutoPlayer._occupancy_board_score
         clicks = []
         player.input = SimpleNamespace(click=lambda *args: clicks.append(args))
-        frame = cv2.imread(str(
-            Path(__file__).parent.parent / "logs" / "autoplay" / "input_debug" /
-            "input_20261122_174146_hold.png"))
+        asset = Path(__file__).parent.parent / "logs/autoplay/input_debug/input_20261122_174146_hold.png"
+        if not asset.is_file():
+            self.skipTest("ASSET_REQUIRED: logs/autoplay/input_debug/input_20261122_174146_hold.png")
+        frame = cv2.imread(str(asset))
         self.assertIsNotNone(frame)
         status, _, _ = ScreenAutoPlayer._reconcile_expected_by_occupancy(
             player, pending, frame)
@@ -1387,7 +1388,6 @@ class TestFreshnessContract(unittest.TestCase):
 
 class TestStallHonesty(unittest.TestCase):
     def test_search_does_not_emit_progress(self):
-        import screen_autoplay as rt
         board = chess.Board()
         tracker = make_tracker(board)
         engine = object()
@@ -1404,10 +1404,9 @@ class TestStallHonesty(unittest.TestCase):
         controller.search = SimpleNamespace(engine=engine, choose=choose)
         labels = []
         controller._mark_progress = lambda label="": labels.append(label)
-        saved = (rt.hwnd_at_point, rt.hwnd_title)
-        rt.hwnd_at_point = lambda x, y: 777
-        self.addCleanup(setattr, rt, "hwnd_at_point", saved[0])
-        self.addCleanup(setattr, rt, "hwnd_title", saved[1])
+        # This test covers search/STALL bookkeeping, not HWND capture. Feed
+        # the normal blocked-input verdict at the capture gate.
+        controller._preinput_gate = lambda *args: (False, False, "click-blocked:covered")
         self.assertFalse(controller.execute())
         self.assertEqual(search_calls["n"], 1)
         self.assertNotIn("search-start", labels)

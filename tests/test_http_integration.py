@@ -26,6 +26,8 @@ class TestHttpIntegration(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
         cls.thread.join(timeout=10.0)
+        if cls.state.stockfish_engine is not None:
+            cls.state.stockfish_engine.quit()
 
     def setUp(self):
         self.state.new_game()

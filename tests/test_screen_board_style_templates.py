@@ -1,3 +1,4 @@
+import os
 import unittest
 import threading
 from pathlib import Path
@@ -471,6 +472,7 @@ class BoardStyleShapeTemplateTests(unittest.TestCase):
         self.assertTrue(result.board.is_valid())
         self.assertEqual(result.board.board_fen(), chess.Board().board_fen())
 
+    @unittest.skipUnless(os.name == "nt", "requires Win32 window ownership path")
     def test_hint_mode_accepts_discord_activity_board(self):
         self.player.hint_mode = True
         self.player.capture_left = 0
@@ -490,6 +492,7 @@ class BoardStyleShapeTemplateTests(unittest.TestCase):
                 BoardGeometry(100, 100, 400))
         self.assertEqual(result, (123, (0, 0, 1200, 900), "discord.exe", None))
 
+    @unittest.skipUnless(os.name == "nt", "requires Win32 window ownership path")
     def test_autoplay_rejects_discord_activity_board_owner(self):
         self.player.hint_mode = False
         self.player.capture_left = 0
@@ -507,6 +510,7 @@ class BoardStyleShapeTemplateTests(unittest.TestCase):
         self.assertEqual(result, (None, None, "discord.exe",
                                   "unsupported-board-owner=discord.exe"))
 
+    @unittest.skipUnless(os.name == "nt", "requires Win32 window ownership path")
     def test_autoplay_accepts_roblox_player_board_owner(self):
         self.player.hint_mode = False
         self.player.capture_left = 0
@@ -527,6 +531,7 @@ class BoardStyleShapeTemplateTests(unittest.TestCase):
         self.assertEqual(result, (123, (0, 0, 2560, 1600),
                                   "robloxplayerbeta.exe", None))
 
+    @unittest.skipUnless(os.name == "nt", "requires Win32 window ownership path")
     def test_detected_discord_board_reports_autoplay_input_block(self):
         root = Path(__file__).resolve().parents[1]
         image = cv2.imread(str(root / "tests" / "fixtures"

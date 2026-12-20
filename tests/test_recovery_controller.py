@@ -1,3 +1,4 @@
+import os
 import threading
 import time
 import unittest
@@ -90,6 +91,7 @@ class TestLineageHoldTerminal(unittest.TestCase):
         self.assertIsNone(getattr(controller, "_lineage_hold", None))
 
 
+@unittest.skipUnless(os.name == "nt", "requires Win32 HWND visibility path")
 class TestOverlayIdentity(unittest.TestCase):
     def setUp(self):
         import screen_autoplay as rt

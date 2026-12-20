@@ -1,3 +1,4 @@
+import os
 import threading
 import time
 import unittest
@@ -62,6 +63,7 @@ class TestForegroundWindowCapture(unittest.TestCase):
         frame = np.zeros((200, 200, 3), dtype=np.uint8)
         self.assertIsNone(_capture_window_region(frame, (0, 0, 200, 200)))
 
+    @unittest.skipUnless(os.name == "nt", "requires Win32 window ownership path")
     def test_detect_board_scans_foreground_window_and_restores_screen_origin(self):
         from unittest.mock import patch
         import screen_autoplay as runtime
@@ -1433,6 +1435,8 @@ class TestVersionMemo(unittest.TestCase):
         self.assertLessEqual(default, 512)
 
     def test_memo_populated_and_stable(self):
+        from tests.runtime_assets import require_checkpoints
+        require_checkpoints("models/v15_100m_a01.pt")
         from engine import capabilities as _cap
         p = "models/v15_100m_a01.pt"
         v1 = _cap.version_for_model_path(p)

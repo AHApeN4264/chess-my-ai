@@ -1,3 +1,4 @@
+import os
 import json
 import tempfile
 import threading
@@ -75,6 +76,9 @@ class TestRealtimeProfiles(unittest.TestCase):
             controller.apply_pending_profile()
 
     def test_unified_wait_for_opponent_move_handles_missing_baseline(self):
+        import importlib.util
+        if importlib.util.find_spec("tkinter") is None or (os.name != "nt" and not os.environ.get("DISPLAY")):
+            self.skipTest("bundled desktop entry point requires Tk and a display")
         import importlib
         import sys
         aliases = (
@@ -84,7 +88,7 @@ class TestRealtimeProfiles(unittest.TestCase):
         )
         prevs = {name: sys.modules.get(name) for name in aliases}
         try:
-            unified = importlib.import_module("tools.legacy.screen_autoplay_unified")
+            unified = importlib.import_module("screen_autoplay_unified")
             player = unified.ScreenAutoPlayer.__new__(unified.ScreenAutoPlayer)
             player.board = chess.Board()
             player.baseline = None
@@ -103,6 +107,9 @@ class TestRealtimeProfiles(unittest.TestCase):
                     sys.modules[name] = old
 
     def test_unified_wait_for_opponent_move_handles_empty_baseline(self):
+        import importlib.util
+        if importlib.util.find_spec("tkinter") is None or (os.name != "nt" and not os.environ.get("DISPLAY")):
+            self.skipTest("bundled desktop entry point requires Tk and a display")
         import importlib
         import sys
         aliases = (
@@ -112,7 +119,7 @@ class TestRealtimeProfiles(unittest.TestCase):
         )
         prevs = {name: sys.modules.get(name) for name in aliases}
         try:
-            unified = importlib.import_module("tools.legacy.screen_autoplay_unified")
+            unified = importlib.import_module("screen_autoplay_unified")
             player = unified.ScreenAutoPlayer.__new__(unified.ScreenAutoPlayer)
             player.board = chess.Board()
             player.baseline = {}
@@ -1494,6 +1501,7 @@ class TestBoardWindowGate(unittest.TestCase):
         self.addCleanup(setattr, rt, "hwnd_title", self._patched_title)
         return controller
 
+    @unittest.skipUnless(os.name == "nt", "requires Win32 window ownership path")
     def test_covered_board_reports_covering_window(self):
         controller = self._controller(777)
         self.assertFalse(controller.can_click([(10, 20)]))
