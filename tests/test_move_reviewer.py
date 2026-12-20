@@ -71,3 +71,108 @@ def test_engine_launch_failure_retries_for_next_move(tmp_path, monkeypatch):
         assert launch.call_count == 2
     finally:
         reviewer.close()
+
+
+def _good_analysis(move):
+    return dict(pv=[move], score=chess.engine.PovScore(chess.engine.Cp(20), chess.WHITE), depth=14)
+
+
+def _journal_rows(reviewer):
+    from contextlib import closing
+    with closing(reviewer._connect()) as db:
+        return db.execute('SELECT state, error FROM jobs ORDER BY ply').fetchall()
+
+
+def test_bad_response_retries_and_records_permanent_failure(tmp_path, monkeypatch):
+    board = chess.Board()
+    first = board.parse_san('e4')
+    second = chess.Move.from_uci('e7e5')
+    first_engine, second_engine, third_engine, fourth_engine = (Mock() for _ in range(4))
+    first_engine.analyse.return_value = {'pv': []}
+    second_engine.analyse.return_value = _good_analysis(first)
+    third_engine.analyse.return_value = _good_analysis(first)  # illegal from Black's root
+    fourth_engine.analyse.return_value = {**_good_analysis(second), 'depth': None}
+    launch = Mock(side_effect=[first_engine, second_engine, third_engine, fourth_engine])
+    monkeypatch.setattr(chess.engine.SimpleEngine, 'popen_uci', launch)
+    # Force a restart on job two by sending an invalid PV from the existing engine.
+    second_engine.analyse.side_effect = [_good_analysis(first), _good_analysis(first)]
+    reviewer = MoveReviewer('fixture', overlay_path=tmp_path / 'review.json')
+    try:
+        assert reviewer.submit(board, first)
+        board.push(first)
+        assert reviewer.submit(board, second)
+        reviewer.finish_game('1/2-1/2')
+        reviewer.finish()
+        while reviewer.results.get(timeout=3) is not None:
+            pass
+        done, failed = _journal_rows(reviewer)
+        assert done == ('DONE', None)
+        assert failed[0] == 'FAILED' and 'illegal move' in failed[1]
+        assert launch.call_count == 3
+        assert 'Failed or unreadable evaluations' in reviewer.report_path.read_text(encoding='utf-8')
+    finally:
+        reviewer.close()
+
+
+def test_recovery_of_processing_row_and_missing_report(tmp_path, monkeypatch):
+    from contextlib import closing
+    import threading
+    board = chess.Board()
+    move = board.parse_san('e4')
+    started, release = threading.Event(), threading.Event()
+    pending_engine, working = Mock(), Mock()
+
+    def interrupted(*args, **kwargs):
+        started.set()
+        assert release.wait(3)
+        raise chess.engine.EngineTerminatedError('cancelled')
+
+    pending_engine.analyse.side_effect = interrupted
+    pending_engine.close.side_effect = release.set
+    working.analyse.return_value = _good_analysis(move)
+    monkeypatch.setattr(chess.engine.SimpleEngine, 'popen_uci', Mock(side_effect=[pending_engine, working]))
+    path = tmp_path / 'review.json'
+    first = MoveReviewer('fixture', overlay_path=path)
+    try:
+        assert first.submit(board, move)
+        assert started.wait(3)
+        first.finish_game('1-0')
+    finally:
+        first.close()
+    # Simulate the durable state left by a hard exit (no cancellation handler).
+    with closing(first._connect()) as db, db:
+        db.execute("UPDATE jobs SET state='PROCESSING'")
+    second = MoveReviewer('fixture', overlay_path=path, game_id=first.game_id)
+    try:
+        second.finish()
+        while second.results.get(timeout=3) is not None:
+            pass
+        assert _journal_rows(second) == [('DONE', None)]
+        assert 'Result: 1-0' in second.report_path.read_text(encoding='utf-8')
+        second.report_path.unlink()  # analysis persisted but HTML absent
+    finally:
+        second.close()
+    recovered = MoveReviewer('fixture', overlay_path=path, game_id=first.game_id)
+    separate = MoveReviewer('fixture', overlay_path=tmp_path / 'other.json')
+    try:
+        recovered.finish()
+        while recovered.results.get(timeout=3) is not None:
+            pass
+        assert recovered.report_path.is_file()
+        assert not recovered.submit(board, move)
+        assert _journal_rows(separate) == []
+    finally:
+        recovered.close()
+        separate.close()
+
+
+def test_close_exception_uses_owned_transport_and_still_joins(tmp_path):
+    reviewer = MoveReviewer('fixture', overlay_path=tmp_path / 'overlay.json')
+    engine = Mock()
+    engine.close.side_effect = OSError('close failed')
+    with reviewer._lock:
+        reviewer._engine = engine
+    assert reviewer.close()
+    assert not reviewer._thread.is_alive()
+    engine.transport.kill.assert_called()
+    assert reviewer.close()

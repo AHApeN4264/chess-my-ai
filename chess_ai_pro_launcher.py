@@ -12,6 +12,7 @@ import queue
 import re
 import signal
 import subprocess
+import sqlite3
 import sys
 import threading
 import time
@@ -2888,7 +2889,11 @@ class ScreenAutoLauncher:
         review_dir = ScreenAutoPlayer._resolve_runtime_data_dir(
             Path(__file__).resolve().parent, hint_mode=False)
         review_path = review_dir / f"review_{os.getpid()}_{time.time_ns()}.json"
-        reviewer = MoveReviewer(stockfish, overlay_path=review_path)
+        try:
+            reviewer = MoveReviewer(stockfish, overlay_path=review_path)
+        except (OSError, sqlite3.Error) as exc:
+            self._review_status.set(f"Не удалось открыть журнал судьи: {exc}")
+            return
         self._review_overlay_proc = None
         try:
             env = dict(os.environ, CHESS_REVIEW_FILE=str(review_path))
@@ -2968,7 +2973,7 @@ class ScreenAutoLauncher:
         self._review_thread = threading.Thread(
             target=track_board, daemon=True, name="move-review-screen")
         self._review_thread.start()
-        self.root.after(100, self._poll_move_review)
+        self._review_poll_id = self.root.after(100, self._poll_move_review)
 
     def _stop_review_overlay(self):
         proc = getattr(self, "_review_overlay_proc", None)
@@ -2994,11 +2999,19 @@ class ScreenAutoLauncher:
         player = self._review_player
         if player is not None:
             player.stop_event.set()
-        self._review_session.close()
-        self._stop_review_overlay()
+        try:
+            if not self._review_session.close():
+                self._worker_log("[move-review] shutdown timed out; journal retained")
+        except Exception as exc:
+            self._worker_log(f"[move-review] shutdown failed: {exc}")
+        finally:
+            self._stop_review_overlay()
         self._review_button.configure(text="Останавливаю…", state="disabled")
 
     def _poll_move_review(self):
+        self._review_poll_id = None
+        if getattr(self, "_closing", False):
+            return
         reviewer = self._review_session
         if reviewer is None:
             return
@@ -3048,7 +3061,7 @@ class ScreenAutoLauncher:
                 self._review_button.configure(text="Запустить судью", state="normal")
                 self._sync_hint_controls()
                 return
-        self.root.after(100, self._poll_move_review)
+        self._review_poll_id = self.root.after(100, self._poll_move_review)
 
     def _open_live_review_report(self):
         report = getattr(self, "_review_last_report", None)
@@ -4455,7 +4468,17 @@ class ScreenAutoLauncher:
         if getattr(self, "_closing", False):
             return
         self._closing = True
-        self._stop_move_review()
+        review_poll = getattr(self, "_review_poll_id", None)
+        if review_poll is not None:
+            try:
+                self.root.after_cancel(review_poll)
+            except tk.TclError:
+                pass
+            self._review_poll_id = None
+        try:
+            self._stop_move_review()
+        except Exception as exc:
+            self._worker_log(f"[move-review] GUI shutdown: {exc}")
         review_thread = getattr(self, "_review_thread", None)
         if review_thread is not None and review_thread.is_alive():
             review_thread.join(timeout=2.0)

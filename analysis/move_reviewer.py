@@ -1,10 +1,15 @@
 """Asynchronous Stockfish review of confirmed moves, owned by one screen session."""
 from collections import Counter
-from dataclasses import dataclass
+from contextlib import closing
+from dataclasses import asdict, dataclass
 from html import escape
 import json
 from pathlib import Path
-from queue import Empty, Queue
+from queue import Queue
+import sqlite3
+from datetime import datetime, timezone
+from hashlib import sha256
+from uuid import UUID
 import threading
 from uuid import uuid4
 
@@ -37,13 +42,39 @@ def _write_atomic(path, data):
         temporary.unlink(missing_ok=True)
 
 
+class InvalidEngineResponse(ValueError):
+    pass
+
+
+def _validated_analysis(info, board, required_move=None):
+    if not isinstance(info, dict):
+        raise InvalidEngineResponse('analysis is not a mapping')
+    pv = info.get('pv')
+    if not isinstance(pv, (list, tuple)) or not pv:
+        raise InvalidEngineResponse('empty or invalid PV')
+    probe = board.copy(stack=False)
+    for move in pv:
+        if not isinstance(move, chess.Move) or not probe.is_legal(move):
+            raise InvalidEngineResponse('illegal move in PV')
+        probe.push(move)
+    if required_move is not None and pv[0] != required_move:
+        raise InvalidEngineResponse('forced root move missing from PV')
+    if not isinstance(info.get('score'), chess.engine.PovScore):
+        raise InvalidEngineResponse('missing or invalid score')
+    depth = info.get('depth')
+    if type(depth) is not int or depth < 1:
+        raise InvalidEngineResponse('missing or invalid depth')
+    return info
+
+
 def _evaluate(engine, board, move):
     # Compare from one root and at the same requested depth. WDL loss is a
     # Stockfish-model estimate, not a measured probability for this player.
     limit = chess.engine.Limit(depth=14, time=1.0)
-    best = engine.analyse(board, limit)
+    best = _validated_analysis(engine.analyse(board, limit), board)
     pv = best['pv']
-    played = best if pv[0] == move else engine.analyse(board, limit, root_moves=[move])
+    played = best if pv[0] == move else _validated_analysis(
+        engine.analyse(board, limit, root_moves=[move]), board, move)
     before = board.fen()
     san = board.san(move)
     line = board.variation_san(pv) if pv[0] != move else ''
@@ -69,56 +100,128 @@ def _evaluate(engine, board, move):
 
 
 class MoveReviewer:
-    def __init__(self, stockfish, *, overlay_path):
+    """One worker owns one game journal. Reopen by passing its UUID as game_id.
+
+    Recovery must not be run concurrently with another owner of the same game.
+    New observers always use a new UUID, regardless of position or move number.
+    """
+
+    def __init__(self, stockfish, *, overlay_path, game_id=None):
         self.stockfish = str(stockfish)
         self.overlay_path = Path(overlay_path)
+        self.game_id = UUID(str(game_id)).hex if game_id is not None else uuid4().hex
+        directory = self.overlay_path.parent / 'judge_reports'
+        directory.mkdir(parents=True, exist_ok=True)
+        self.journal_path = directory / f'{self.game_id}.sqlite3'
+        self.report_path = directory / f'{self.game_id}.html'
         self.results = Queue()
-        self._jobs = Queue(maxsize=256)
         self._lock = threading.Lock()
         self._stop = threading.Event()
+        self._wake = threading.Event()
         self._finishing = False
-        self._seen = set()
         self._engine = None
         self._latest = None
+        with closing(self._connect()) as db, db:
+            db.executescript('''
+                CREATE TABLE IF NOT EXISTS game (
+                    id INTEGER PRIMARY KEY CHECK(id=1), result TEXT
+                );
+                INSERT OR IGNORE INTO game(id) VALUES (1);
+                CREATE TABLE IF NOT EXISTS jobs (
+                    event_id TEXT PRIMARY KEY, ply INTEGER NOT NULL UNIQUE,
+                    before TEXT NOT NULL, after TEXT NOT NULL, uci TEXT NOT NULL,
+                    payload TEXT NOT NULL, state TEXT NOT NULL
+                      CHECK(state IN ('PENDING','PROCESSING','DONE','FAILED')),
+                    review TEXT, engine TEXT, error TEXT, processed_at TEXT
+                );
+            ''')
+            db.execute("UPDATE jobs SET state='PENDING' WHERE state='PROCESSING'")
         self._thread = threading.Thread(target=self._run, name='move-review-engine', daemon=True)
         self._thread.start()
+
+    def _connect(self):
+        return sqlite3.connect(self.journal_path, timeout=0.5)
 
     def submit(self, board, move, *, board_box=None, flipped=False):
         if not board.is_legal(move):
             return False
-        key = (board.root().fen(), tuple(board.move_stack), board.fen(), move)
+        before = board.fen()
+        after = board.copy(stack=False)
+        after.push(move)
+        payload = json.dumps(dict(root=board.root().fen(),
+                                  history=[m.uci() for m in board.move_stack],
+                                  box=list(board_box) if board_box is not None else None,
+                                  flipped=bool(flipped)), default=float)
+        event_id = sha256(f'{self.game_id}:{board.ply()}:{before}:{move.uci()}'.encode()).hexdigest()
         with self._lock:
-            if self._finishing or self._stop.is_set() or key in self._seen:
+            if self._finishing or self._stop.is_set():
                 return False
-            if self._jobs.full():
-                self.results.put('Stockfish · очередь судьи заполнена')
+            try:
+                with closing(self._connect()) as db, db:
+                    db.execute('BEGIN IMMEDIATE')
+                    if db.execute('SELECT result FROM game').fetchone()[0] is not None:
+                        return False
+                    existing = db.execute('SELECT event_id FROM jobs WHERE ply=?', (board.ply(),)).fetchone()
+                    if existing:
+                        if existing[0] != event_id:
+                            self.results.put(f'Судья · конфликт позиции на полуходе {board.ply()}')
+                        return False
+                    db.execute('INSERT INTO jobs(event_id,ply,before,after,uci,payload,state) '
+                               "VALUES (?,?,?,?,?,?,'PENDING')",
+                               (event_id, board.ply(), before, after.fen(), move.uci(), payload))
+            except sqlite3.Error as exc:
+                self.results.put(f'Судья · ошибка журнала: {exc}')
                 return False
-            self._jobs.put_nowait(('move', (board.copy(stack=True), move, board_box, flipped)))
-            self._seen.add(key)
+            self._wake.set()
             return True
 
     def finish_game(self, result):
         with self._lock:
-            if not self._finishing and not self._stop.is_set():
-                if self._jobs.full():
-                    self.results.put('Stockfish · очередь судьи заполнена; отчёт не запланирован')
-                    return
-                self._jobs.put_nowait(('report', str(result)))
-                self._seen.clear()
+            with closing(self._connect()) as db, db:
+                db.execute('UPDATE game SET result=? WHERE result IS NULL OR result=?',
+                           (str(result), '*'))
+            self._wake.set()
 
     def finish(self):
         with self._lock:
             self._finishing = True
+            self._wake.set()
+
+    def _release_engine(self, engine, *, graceful=False):
+        if engine is None:
+            return
+        if graceful:
+            try:
+                engine.quit()
+            except Exception as exc:
+                self.results.put(f'Stockfish · ошибка UCI quit: {exc}')
+        try:
+            engine.close()
+        except Exception as exc:
+            self.results.put(f'Stockfish · ошибка закрытия: {exc}')
+            # If scheduling close failed, terminate only this engine's transport.
+            try:
+                engine.transport.kill()
+            except Exception as fallback:
+                self.results.put(f'Stockfish · принудительная остановка не удалась: {fallback}')
 
     def close(self):
         with self._lock:
+            first = not self._stop.is_set()
             self._stop.set()
+            self._wake.set()
             engine = self._engine
-        if engine is not None:
-            engine.close()
+        if first:
+            self._release_engine(engine)
         self._thread.join(timeout=4.0)
-        if not self._thread.is_alive():
+        if self._thread.is_alive():
+            self.results.put('Судья · рабочий поток не завершился за 4 секунды')
+            return False
+        try:
             self.overlay_path.unlink(missing_ok=True)
+        except OSError as exc:
+            self.results.put(f'Судья · не удалось удалить временный overlay: {exc}')
+        return True
 
     def publish_status(self, status, *, board_box=None, flipped=False):
         with self._lock:
@@ -128,68 +231,121 @@ class MoveReviewer:
             payload.update(board=list(board_box), flipped=flipped)
             _write_atomic(self.overlay_path, json.dumps(payload, ensure_ascii=False))
 
-    def _run(self):
-        items = []
-        engine = None
+    def _take(self, db):
+        with db:
+            row = db.execute("SELECT * FROM jobs WHERE state='PENDING' ORDER BY ply LIMIT 1").fetchone()
+            if row is not None:
+                db.execute("UPDATE jobs SET state='PROCESSING' WHERE event_id=?", (row['event_id'],))
+        return row
+
+    def _persist(self, db, row, state, item=None, version=None, error=None):
+        with db:
+            db.execute('UPDATE jobs SET state=?, review=?, engine=?, error=?, processed_at=? WHERE event_id=?',
+                       (state, json.dumps(asdict(item)) if item else None, version, error,
+                        datetime.now(timezone.utc).isoformat(), row['event_id']))
+
+    def _analyse_job(self, db, row):
         try:
-            while not self._stop.is_set():
-                with self._lock:
-                    if self._finishing and self._jobs.empty():
-                        break
-                try:
-                    kind, payload = self._jobs.get(timeout=.1)
-                except Empty:
-                    continue
-                try:
-                    if kind == 'report':
-                        self._report(items, payload)
-                        items.clear()
-                        with self._lock:
-                            self._latest = None
-                        continue
-                    board, move, box, flipped = payload
-                    if engine is None:
-                        engine = chess.engine.SimpleEngine.popen_uci(self.stockfish, timeout=2)
-                        with self._lock:
-                            self._engine = engine
-                        if self._stop.is_set():
-                            break
-                    item = _evaluate(engine, board, move)
-                    items.append(item)
-                    self.results.put(item)
+            payload = json.loads(row['payload'])
+            board = chess.Board(payload['root'])
+            for uci in payload['history']:
+                board.push_uci(uci)
+            move = board.parse_uci(row['uci'])
+            after = board.copy(stack=False)
+            after.push(move)
+            if board.fen() != row['before'] or after.fen() != row['after']:
+                raise ValueError('journal position mismatch')
+        except (ValueError, TypeError, KeyError) as exc:
+            self._persist(db, row, 'FAILED', error=f'Invalid journal entry: {exc}')
+            self.results.put(f'Судья · повреждённое задание: {exc}')
+            return
+        for attempt in range(2):
+            try:
+                if self._stop.is_set():
+                    break
+                if self._engine is None:
+                    engine = chess.engine.SimpleEngine.popen_uci(self.stockfish, timeout=2)
                     with self._lock:
-                        self._latest = dict(kind='review', fen=item.before,
-                                            played_uci=item.played_uci, best_uci=item.best_uci,
-                                            rating=item.rating, category=item.category,
-                                            detail=item.detail, better_line=item.better_line)
-                    self.publish_status('', board_box=box, flipped=flipped)
-                except (OSError, chess.engine.EngineError, TimeoutError, ValueError, KeyError) as exc:
-                    if engine is not None:
-                        engine.close()
-                        engine = None
-                    if not self._stop.is_set():
-                        self.results.put(f'Stockfish · {type(exc).__name__}: {exc}')
-                    if kind == 'report':
-                        items.clear()
-            if items:
-                try:
-                    self._report(items, '*')
-                except OSError as exc:
-                    self.results.put(f'Не удалось записать отчёт: {exc}')
+                        self._engine = engine
+                if self._stop.is_set():
+                    break
+                item = _evaluate(self._engine, board.copy(stack=True), move)
+                identity = self._engine.id
+                version = identity.get('name') if isinstance(identity, dict) else None
+            except (OSError, chess.engine.EngineError, TimeoutError, ValueError,
+                    KeyError, TypeError, IndexError) as exc:
+                self._release_engine(self._engine)
+                with self._lock:
+                    self._engine = None
+                if self._stop.is_set():
+                    break
+                message = f'{type(exc).__name__}: {exc}'
+                self.results.put(f'Stockfish · анализ {row["uci"]}, попытка {attempt + 1}/2: {message}')
+                if attempt == 1 or isinstance(exc, FileNotFoundError):
+                    self._persist(db, row, 'FAILED', error=message)
+                    return
+                continue
+            self._persist(db, row, 'DONE', item, version)
+            self.results.put(item)
+            with self._lock:
+                self._latest = dict(kind='review', fen=item.before, played_uci=item.played_uci,
+                                    best_uci=item.best_uci, rating=item.rating, category=item.category,
+                                    detail=item.detail, better_line=item.better_line)
+            try:
+                self.publish_status('', board_box=payload['box'], flipped=payload['flipped'])
+            except (OSError, ValueError, TypeError) as exc:
+                self.results.put(f'Судья · ошибка записи overlay: {exc}')
+            return
+        self._persist(db, row, 'PENDING')
+
+    def _run(self):
+        try:
+            with closing(self._connect()) as db:
+                db.row_factory = sqlite3.Row
+                reported = None
+                while not self._stop.is_set():
+                    self._wake.clear()
+                    row = self._take(db)
+                    if row is not None:
+                        self._analyse_job(db, row)
+                        continue
+                    with self._lock:
+                        finished = self._finishing
+                        result = db.execute('SELECT result FROM game').fetchone()[0]
+                        pending = db.execute("SELECT 1 FROM jobs WHERE state='PENDING'").fetchone()
+                    if pending:
+                        continue
+                    if (finished or result is not None) and reported != (result or '*'):
+                        try:
+                            self._report(db, result or '*')
+                        except (OSError, ValueError, TypeError) as exc:
+                            self.results.put(f'Не удалось записать отчёт: {exc}')
+                        reported = result or '*'
+                    if finished:
+                        break
+                    self._wake.wait(.15)
+        except Exception as exc:
+            self.results.put(f'Судья · критический отказ рабочего потока: {type(exc).__name__}: {exc}')
         finally:
-            if engine is not None:
-                if not self._stop.is_set():
-                    try:
-                        engine.quit()
-                    except (OSError, chess.engine.EngineError, TimeoutError):
-                        pass
-                engine.close()
+            self._release_engine(self._engine, graceful=not self._stop.is_set())
+            with self._lock:
+                self._engine = None
+                self._finishing = True
             self.results.put(None)
 
-    def _report(self, items, result):
-        if not items:
+    def _report(self, db, result):
+        items, failures = [], []
+        for row in db.execute('SELECT * FROM jobs ORDER BY ply'):
+            if row['state'] == 'DONE':
+                try:
+                    items.append(Review(**json.loads(row['review'])))
+                except (ValueError, TypeError, KeyError) as exc:
+                    failures.append((row['uci'], f'Invalid saved review: {exc}'))
+            elif row['state'] == 'FAILED':
+                failures.append((row['uci'], row['error']))
+        if not items and not failures and result == '*':
             return
-        path = self.overlay_path.parent / 'judge_reports' / f'{uuid4().hex}.html'
+        path = self.report_path
         counts = Counter(item.category for item in items)
         parts = ['<!doctype html><html lang="en"><meta charset="utf-8">',
                  '<title>Chess AI Pro · Move review</title><h1>Move review</h1>',
@@ -200,6 +356,10 @@ class MoveReviewer:
             parts.extend([f'<section id="move-{i}"><h2>{i}. {escape(item.move)} · {escape(item.category)}</h2>',
                           chess.svg.board(chess.Board(item.after), size=300),
                           f'<p>{escape(item.detail)}</p><p>{escape(item.better_line)}</p></section>'])
+        if failures:
+            parts.append('<h2>Failed or unreadable evaluations</h2>')
+            parts.extend(f'<p>{escape(move)}: {escape(reason or "Unknown error")}</p>'
+                         for move, reason in failures)
         parts.append('</html>')
         _write_atomic(path, '\n'.join(parts))
         self.results.put(f'Отчёт судьи сохранён: {path}')

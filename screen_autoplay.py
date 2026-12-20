@@ -14541,6 +14541,8 @@ class RealtimeController:
                     return 0
                 if player.board.is_game_over():
                     if getattr(player, "_move_review", None) is not None:
+                        player._last_game_result = player.board.result()
+                        player._set_state(ScreenState.GAME_OVER)
                         return 0
                     if not player._check_game_end():
                         self.broker.request_full_frame()
