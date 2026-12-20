@@ -2921,6 +2921,10 @@ class ScreenAutoLauncher:
                     status = f"Жду ваш ход · {color}"
                 elif "[screen] Пауза:" in message:
                     status = "Пауза · вернитесь к окну с доской"
+                elif "[move-review] queued confirmed move=" in message:
+                    status = "Судья оценивает подтверждённый ход…"
+                elif "[move-review] confirmed move ignored by side filter" in message:
+                    status = "Ход подтверждён, но не входит в выбранную сторону судьи"
                 elif "[screen-first] REJECT" in message:
                     status = "Сверяю позицию · ожидаю подтверждения доски"
                 elif "[board] detected" in message:
@@ -3003,6 +3007,10 @@ class ScreenAutoLauncher:
                 self._review_done = True
             elif isinstance(item, str):
                 self._review_status.set(item)
+                if any(token in item.lower() for token in (
+                        "stockfish ·", "не удалось", "ошибка", "не заверш",
+                        "не обновлено", "наблюдение остановилось")):
+                    self._worker_log(f"[move-review] {item}")
                 if item.startswith("Отчёт судьи сохранён:"):
                     report = Path(item.partition(":")[2].strip())
                     if report.is_file():

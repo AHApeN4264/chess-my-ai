@@ -7346,9 +7346,29 @@ class RealtimeController:
             position = source_tracker.board
             mover = "white" if position.turn else "black"
             if getattr(player, "side", None) in (mover, "both"):
+                try:
+                    board_box = player._input_board_box()
+                except Exception:
+                    board_box = None
                 reviewer.submit(position.copy(stack=True), transition.move,
-                                board_box=player._input_board_box(),
-                                flipped=bool(player.flipped))
+                                board_box=board_box,
+                                flipped=bool(getattr(player, "flipped", False)))
+                try:
+                    player.log(
+                        f"[move-review] queued confirmed move="
+                        f"{position.san(transition.move)} "
+                        f"uci={transition.move.uci()} "
+                        f"side={mover} ply={position.ply() + 1}")
+                except Exception:
+                    pass
+            else:
+                try:
+                    player.log(
+                        f"[move-review] confirmed move ignored by side filter "
+                        f"move={transition.move.uci()} mover={mover} "
+                        f"configured_side={getattr(player, 'side', None)}")
+                except Exception:
+                    pass
             player.move_count += 1
             player._publish_status()
             self._last_commit_reason = CommitStatus.SUCCESS

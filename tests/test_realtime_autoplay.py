@@ -84,7 +84,7 @@ class TestRealtimeProfiles(unittest.TestCase):
         )
         prevs = {name: sys.modules.get(name) for name in aliases}
         try:
-            unified = importlib.import_module("screen_autoplay_unified")
+            unified = importlib.import_module("tools.legacy.screen_autoplay_unified")
             player = unified.ScreenAutoPlayer.__new__(unified.ScreenAutoPlayer)
             player.board = chess.Board()
             player.baseline = None
@@ -112,7 +112,7 @@ class TestRealtimeProfiles(unittest.TestCase):
         )
         prevs = {name: sys.modules.get(name) for name in aliases}
         try:
-            unified = importlib.import_module("screen_autoplay_unified")
+            unified = importlib.import_module("tools.legacy.screen_autoplay_unified")
             player = unified.ScreenAutoPlayer.__new__(unified.ScreenAutoPlayer)
             player.board = chess.Board()
             player.baseline = {}
@@ -782,6 +782,111 @@ class TestFaststartProof(unittest.TestCase):
             "faststart-startpos")
         self.assertEqual(player._resume_source, "faststart-startpos")
 
+    def test_hint_faststart_calibrates_recognizer_for_the_visible_skin(self):
+        player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+        player.side_mode = "manual"
+        player.side = "white"
+        player.flipped = False
+        player.hint_mode = True
+        player.board = chess.Board()
+        player.geom = SimpleNamespace(left=0, top=0, size=384)
+        player.stop_event = threading.Event()
+        player.realtime_profile = DEFAULT_PROFILE
+        player.log = Mock()
+        player._realtime_enabled = lambda: False
+        player._reset_for_new_game = Mock()
+        player._force_startpos_calibration = Mock(return_value=True)
+        roi = render(chess.Board())
+        player.sampler = SimpleNamespace(
+            square_images=lambda frame: {},
+            piece_square_images=lambda frame: {},
+            raw_square_images=lambda frame: {},
+        )
+        player._board_roi_gray = lambda frame: roi.copy()
+        snapshots = [
+            SimpleNamespace(
+                roi=roi,
+                frame=roi.copy(),
+                capture_seq=sequence,
+                geometry_version=(0, 0, 384),
+                capture_started_ns=time.perf_counter_ns(),
+            )
+            for sequence in (1, 2)
+        ]
+        broker = SimpleNamespace(wait_after=Mock(side_effect=snapshots))
+        player._ensure_broker = lambda: broker
+
+        self.assertTrue(player._faststart_realtime())
+        player._force_startpos_calibration.assert_called_once()
+
+    def test_saved_game_anchor_recovers_one_highlighted_legal_move(self):
+        from unittest.mock import patch
+        import screen_autoplay as _sa
+        base = chess.Board()
+        base.push_uci("e2e4")
+        target = base.copy(stack=True)
+        target.push_uci("h7h5")
+        frame = np.zeros((8, 8, 3), dtype=np.uint8)
+        frame2 = np.ones((8, 8, 3), dtype=np.uint8)
+        player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+        player.board = base.copy(stack=True)
+        player.flipped = False
+        player.sampler = SimpleNamespace(
+            flipped=False,
+            square_images=Mock(return_value={}),
+        )
+        player.stop_event = threading.Event()
+        player._preferred_flipped_for_side = lambda: False
+        player._live_occ_for_orientation = lambda observed, flipped: (
+            set(target.piece_map()), 0.0)
+        player._infer_turn_from_highlights = lambda *args, **kwargs: (
+            chess.WHITE, {"mover": "black", "dest": ["h5"]})
+        player._capture = lambda: frame2
+        player._screen_turn_evidence_matches = lambda *args, **kwargs: True
+        player._board_roi_gray = lambda observed: observed.copy()
+        player._save_resume_checkpoint = Mock()
+        player._diag_error = Mock()
+        player.log = Mock()
+
+        with patch.object(_sa, "_board_window_in_background", return_value=False):
+            recovered = player._try_highlighted_one_ply_from_anchor(
+                base, frame, "game-library:sample:pos1", False)
+
+        self.assertTrue(recovered)
+        self.assertEqual(player.board.fen(), target.fen())
+        self.assertEqual(player._last_move_uci, "h7h5")
+        self.assertEqual(player._resume_source,
+                         "game-library:sample:pos1+highlight-one-ply")
+        player._save_resume_checkpoint.assert_called_once_with(
+            "startup-highlight-catchup")
+
+    def test_saved_game_catchup_uses_highlight_fallback_when_sequence_is_unknown(self):
+        base = chess.Board()
+        base.push_uci("e2e4")
+        target = base.copy(stack=True)
+        target.push_uci("h7h5")
+        frame = np.zeros((8, 8, 3), dtype=np.uint8)
+        player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+        player.board = chess.Board()
+        player.flipped = False
+        player.sampler = SimpleNamespace(flipped=False)
+        player._preferred_flipped_for_side = lambda: False
+        player._catchup_anchor_usable = lambda meta: (True, "trusted")
+        player._live_occ_for_orientation = lambda observed, flipped: (
+            set(target.piece_map()), 0.0)
+        player._rank_untracked_screen_sequence = lambda *args, **kwargs: (
+            [], {"reason": "no-unique-sequence"})
+        player._try_highlighted_one_ply_from_anchor = Mock(return_value=True)
+        player.log = Mock()
+
+        recovered = player._try_startup_legal_catchup_from_anchor(
+            base, frame, "game-library:sample:pos1", False,
+            max_plies=3, anchor_meta={})
+
+        self.assertTrue(recovered)
+        player._try_highlighted_one_ply_from_anchor.assert_called_once_with(
+            base, frame, "game-library:sample:pos1", False)
+
     def test_auto_side_faststart_requires_proven_side(self):
         player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
         player.side_mode = "auto"
@@ -949,6 +1054,39 @@ class TestSpecialMoveControllerCommit(unittest.TestCase):
                 features, first_seq + index,
                 captured_ns + index * 40_000_000, self.geometry)
         return result, features
+
+    def test_move_review_queues_only_confirmed_moves_for_selected_side(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        start = chess.Board()
+        controller, player, events = self._controller_with_mock_player(start.copy())
+        submit = Mock()
+        player._move_review = SimpleNamespace(submit=submit)
+        player._match_ply_async = Mock()
+        player.side = "white"
+        self.assertFalse(controller.ai_turn())
+        self.assertFalse(controller.can_click())
+        with self.assertRaisesRegex(OSError, "move-review-read-only"):
+            controller._send_move_input("click", (1, 1), (2, 2), chess.Move.from_uci("e2e4"), 1)
+
+        after = start.copy()
+        after.push_uci("e2e4")
+        move, features = self._observe(controller, after, 1)
+        submit.assert_not_called()
+        self.assertTrue(controller.commit(move, features))
+        self.assertEqual(submit.call_args.args[0].fen(), start.fen())
+        self.assertEqual(submit.call_args.args[1].uci(), "e2e4")
+        self.assertTrue(any(
+            "[move-review] queued confirmed move=e4 uci=e2e4" in event
+            for event in events))
+
+        after.push_uci("e7e5")
+        move, features = self._observe(controller, after, 6)
+        self.assertTrue(controller.commit(move, features))
+        self.assertEqual(player.board.fen(), after.fen())
+        self.assertEqual(submit.call_count, 1)
+        player._match_ply_async.assert_not_called()
 
     def test_castling_end_to_end_through_commit(self):
         board = chess.Board("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1")
