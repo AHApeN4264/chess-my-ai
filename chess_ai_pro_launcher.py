@@ -3328,10 +3328,12 @@ class ScreenAutoLauncher:
             Path(env["CHESS_HINT_FILE"]).unlink()
         except FileNotFoundError:
             pass
-        try:
-            Path(env["CHESS_HINT_TURN_SYNC_FILE"]).unlink()
-        except FileNotFoundError:
-            pass
+        turn_sync_file = str(env.get("CHESS_HINT_TURN_SYNC_FILE", "") or "")
+        if turn_sync_file:
+            try:
+                Path(turn_sync_file).unlink()
+            except FileNotFoundError:
+                pass
         command = self._hint_command()
         log_dir = root / "logs" / "autoplay"
         log_dir.mkdir(parents=True, exist_ok=True)
