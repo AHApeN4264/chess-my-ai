@@ -44,3 +44,19 @@ def test_collection_error(tmp_path):
     assert run.returncode != 0
     assert 'COLLECTION ERRORS: 1' in run.stdout
     assert 'ModuleNotFoundError' in run.stdout
+
+
+def test_teardown_error_replaces_call_pass_or_failure(tmp_path):
+    run = run_suite(tmp_path, '''
+import pytest
+@pytest.fixture
+def broken_teardown():
+    yield
+    raise RuntimeError('teardown failure')
+def test_pass(broken_teardown): pass
+def test_fail(broken_teardown): assert False
+''')
+    assert run.returncode == 1
+    for line in ('EXECUTED: 2', 'PASSED: 0', 'FAILED: 0', 'ERRORS: 2'):
+        assert line in run.stdout.splitlines()
+    assert 'RuntimeError: teardown failure' in run.stdout

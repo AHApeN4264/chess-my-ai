@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class Summary:
     def __init__(self):
         self.counts = Counter()
-        self.executed = set()
+        self.outcomes = {}
         self.collected = 0
 
     def pytest_collection_finish(self, session):
@@ -24,19 +24,26 @@ class Summary:
             self.counts['COLLECTION SKIPS'] += 1
 
     def pytest_runtest_logreport(self, report):
-        self.executed.add(report.nodeid)
+        if report.when not in {'setup', 'call', 'teardown'}:
+            return
+        outcome = None
         if report.failed:
-            self.counts['FAILED' if report.when == 'call' else 'ERRORS'] += 1
+            outcome = 'FAILED' if report.when == 'call' else 'ERRORS'
         elif report.skipped:
-            self.counts['SKIPPED'] += 1
+            outcome = 'SKIPPED'
         elif report.when == 'call':
-            self.counts['PASSED'] += 1
+            outcome = 'PASSED'
+        previous = self.outcomes.setdefault(report.nodeid, None)
+        priority = {None: 0, 'PASSED': 1, 'SKIPPED': 2, 'FAILED': 3, 'ERRORS': 4}
+        if priority[outcome] > priority[previous]:
+            self.outcomes[report.nodeid] = outcome
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('substring', nargs='?', default='', help='pytest -k selector')
     parser.add_argument('-q', '--quiet', action='store_true')
+    parser.add_argument('--continue-on-collection-errors', action='store_true')
     parser.add_argument('--suite', type=Path, default=ROOT / 'tests')
     args = parser.parse_args()
     try:
@@ -52,10 +59,15 @@ def main():
         options.append('-q')
     if args.substring:
         options += ['-k', args.substring]
+    if args.continue_on_collection_errors:
+        options.append('--continue-on-collection-errors')
     code = pytest.main(options, plugins=[summary])
-    print(f'COLLECTED: {summary.collected}\nEXECUTED: {len(summary.executed)}')
+    summary.counts.update(outcome for outcome in summary.outcomes.values() if outcome)
+    print(f'COLLECTED: {summary.collected}\nEXECUTED: {len(summary.outcomes)}')
     for key in ('PASSED', 'FAILED', 'ERRORS', 'SKIPPED', 'COLLECTION ERRORS', 'COLLECTION SKIPS'):
         print(f'{key}: {summary.counts[key]}')
+    if not code and summary.counts['COLLECTION ERRORS']:
+        code = 2
     print(f'DURATION: {time.monotonic() - started:.2f}s\nEXIT CODE: {int(code)}')
     return int(code)
 
