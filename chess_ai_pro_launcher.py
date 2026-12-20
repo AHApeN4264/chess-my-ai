@@ -22,6 +22,8 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import ttk, messagebox, scrolledtext, filedialog
 from gui.clipboard import copy_text
+import hint_sync_ipc
+from uuid import uuid4
 from gui.desktop_theme import ACCENT, BORDER, MUTED, RAISED, SURFACE, TEXT, apply_desktop_theme, rook_mark, set_chess_icon, style_card_contents, style_scrolled_text, use_dark_caption
 
 if __name__ == "__main__" and os.environ.get("CHESSNNUE_ENABLE_PYTORCH") != "1":
@@ -3480,10 +3482,12 @@ class ScreenAutoLauncher:
             self._schedule_hint_poll()
             return
         if rc is None:
+            self._poll_hint_sync_result()
             self._poll_hint_overlay()
             self._schedule_hint_poll()
             return
         self._drain_hint_engine_log(final=True)
+        self._hint_sync_pending = None
         self._hint_engine_proc = None
         self._stop_hint_overlay()
         self._worker_log(f"[launcher] independent hint process finished rc={rc}")
@@ -3582,11 +3586,14 @@ class ScreenAutoLauncher:
         try:
             _, _, env = self._hint_process_environment()
             request_path = Path(env["CHESS_HINT_TURN_SYNC_FILE"])
-            payload = {"requested_at": time.time(), "request": "sync_live_turn"}
-            temporary = request_path.with_name(request_path.name + ".tmp")
-            temporary.write_text(
-                json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-            os.replace(temporary, request_path)
+            self._poll_hint_sync_result()
+            if getattr(self, "_hint_sync_pending", None) is not None:
+                return False
+            request_id = uuid4().hex
+            payload = {"requested_at": time.time(), "request": "sync_live_turn",
+                       "request_id": request_id}
+            hint_sync_ipc.write_message(request_path, payload)
+            self._hint_sync_pending = (request_id, request_path, time.monotonic())
             self._worker_log(
                 "[launcher] manual own-turn request queued for live-board resync")
             self.status.set(
@@ -3598,6 +3605,35 @@ class ScreenAutoLauncher:
                 f"{type(exc).__name__}: {exc}")
             self.status.set(f"Не удалось запросить синхронизацию: {exc}")
             return False
+
+    def _poll_hint_sync_result(self):
+        pending = getattr(self, "_hint_sync_pending", None)
+        if pending is None:
+            return
+        request_id, path, started = pending
+        try:
+            reply = hint_sync_ipc.read_message(hint_sync_ipc.response_path(path))
+        except (OSError, ValueError):
+            reply = {}
+        if reply.get("request_id") == request_id:
+            state = reply.get("status")
+            messages = {
+                "received": "Запрос синхронизации получен.",
+                "checking": "Проверяю положение на доске…",
+                "confirmed": "Синхронизация подтверждена: ваш ход.",
+                "opponent_turn": "Синхронизация подтверждена: ход соперника.",
+                "unconfirmed_turn": "Очередь хода не подтверждена.",
+                "unconfirmed_position": "Позиция не подтверждена или неоднозначна.",
+                "error": "Ошибка синхронизации; проверьте журнал.",
+            }
+            if state in messages:
+                self.status.set(messages[state])
+                if state not in hint_sync_ipc.ACTIVE:
+                    self._hint_sync_pending = None
+                    return
+        if time.monotonic() - started >= hint_sync_ipc.TIMEOUT:
+            self._hint_sync_pending = None
+            self.status.set("Движок не подтвердил синхронизацию вовремя.")
 
     def _start_hint_overlay(self):
         try:

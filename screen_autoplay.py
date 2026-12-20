@@ -28,7 +28,24 @@ import chess.engine as chess_engine
 import cv2
 import mss
 import numpy as np
-import pyautogui
+# Pure board/replay paths should not connect to X11 just to import this module.
+# Actual input still uses the real backend and fails explicitly without a display.
+class _LazyMouseBackend:
+    def __getattr__(self, name):
+        if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
+            raise RuntimeError("Physical mouse input requires an X11 DISPLAY")
+        import pyautogui as backend
+        backend.PAUSE = 0.0001
+        backend.FAILSAFE = True
+        return getattr(backend, name)
+
+
+if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
+    pyautogui = _LazyMouseBackend()
+else:
+    import pyautogui
+    pyautogui.PAUSE = 0.0001
+    pyautogui.FAILSAFE = True
 
 if os.name == 'nt' and os.environ.get("CHESS_DIAGNOSTIC_SAFE_MODE") != "1":
     try:
@@ -43,9 +60,8 @@ from config import BEST_MODEL_PATH
 from engine.search import SearchLimits
 from screen_authority import material_verdict, reconcile_reconstruction
 from runtime_diagnostics import RuntimeDiagnostics
+import hint_sync_ipc
 
-pyautogui.PAUSE = 0.0001
-pyautogui.FAILSAFE = True
 SUPPORTED_BOARD_PROCESSES = frozenset({
     "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe",
     "opera.exe", "vivaldi.exe", "robloxplayerbeta.exe"})
@@ -14453,29 +14469,38 @@ class RealtimeController:
     def _handle_hint_turn_sync_request(self):
         player = self.player
         consume = getattr(player, "_consume_hint_turn_sync_request", None)
-        if (not bool(getattr(player, "hint_mode", False))
-                or not callable(consume) or not consume()):
+        if not getattr(player, "hint_mode", False) or not callable(consume):
             return False
-        self.broker.request_full_frame()
-        player._force_fresh_search = True
-        if not player._resync_or_halt("manual-own-turn-request"):
-            player.log(
-                "[hint-sync] live-board resync not confirmed; keeping the "
-                "current turn and waiting for more evidence")
-            return True
+        request = consume()
+        if not request:
+            return False
+        publish = getattr(player, "_publish_hint_sync_result", None)
+
+        def reply(status):
+            if isinstance(request, dict) and callable(publish):
+                publish(request, status)
+
+        reply("checking")
         try:
+            self.broker.request_full_frame()
+            player._force_fresh_search = True
+            if not player._resync_or_halt("manual-own-turn-request"):
+                reply("unconfirmed_position" if not player.stop_event.is_set() else "error")
+                player.log("[hint-sync] live-board resync not confirmed; retaining confirmed turn")
+                return True
             ownership = player.turn_ownership()
-            own_turn = bool(ownership.get("our_turn", False))
-        except Exception:
-            own_turn = False
-        if own_turn:
-            player.log(
-                "[hint-sync] live position confirmed on our turn; "
-                "starting a fresh hint search")
-        else:
-            player.log(
-                "[hint-sync] live position confirmed; opponent still owns "
-                "the turn, so hints remain in watch mode")
+            if getattr(player, "_turn_uncertain", False) or ownership.get("expect") == "HOLD_RESYNC":
+                reply("unconfirmed_turn")
+                player.log("[hint-sync] position recovered but turn ownership not confirmed")
+            elif ownership.get("our_turn"):
+                reply("confirmed")
+                player.log("[hint-sync] live position confirmed on our turn; starting a fresh hint search")
+            else:
+                reply("opponent_turn")
+                player.log("[hint-sync] live position confirmed; opponent still owns the turn")
+        except Exception as exc:
+            reply("error")
+            player.log(f"[hint-sync] manual synchronization failed: {type(exc).__name__}")
         return True
 
     def run(self):
@@ -29899,32 +29924,63 @@ class ScreenAutoPlayer:
         if not configured:
             return False
         path = Path(configured).expanduser()
+        claimed = path.with_name(path.name + f".{os.getpid()}.processing")
         try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-            path.unlink(missing_ok=True)
+            path.replace(claimed)
         except FileNotFoundError:
             return False
-        except Exception as exc:
-            try:
-                path.unlink(missing_ok=True)
-            except Exception:
-                pass
-            self.log(f"[hint-sync] invalid manual request ignored: "
-                     f"{type(exc).__name__}: {exc}")
+        except OSError as exc:
+            self.log(f"[hint-sync] cannot claim manual request: {type(exc).__name__}")
             return False
+        try:
+            payload = hint_sync_ipc.read_message(claimed)
+        except (OSError, ValueError) as exc:
+            self.log(f"[hint-sync] invalid manual request ignored: {type(exc).__name__}")
+            return False
+        finally:
+            try:
+                claimed.unlink(missing_ok=True)
+            except OSError:
+                pass
         if not isinstance(payload, dict) or payload.get("request") != "sync_live_turn":
             self.log("[hint-sync] unsupported manual request ignored")
             return False
         try:
-            age = max(0.0, time.time() - float(payload.get("requested_at", 0)))
+            age = time.time() - float(payload.get("requested_at", 0))
         except (TypeError, ValueError):
             age = float("inf")
-        if age > 30.0:
-            self.log(f"[hint-sync] stale manual request ignored age={age:.1f}s")
+        if not -1 <= age <= hint_sync_ipc.TIMEOUT:
+            self.log("[hint-sync] stale or invalid manual request ignored")
             return False
-        self.log(f"[hint-sync] manual live-turn synchronization requested "
-                 f"age={age * 1000.0:.0f}ms")
-        return True
+        request_id = payload.get("request_id")
+        if request_id is None:  # Existing standalone request writers.
+            return True
+        if not isinstance(request_id, str) or not re.fullmatch(r"[0-9a-f]{32}", request_id):
+            self.log("[hint-sync] invalid request id")
+            return False
+        seen = getattr(self, "_hint_sync_seen", None)
+        if seen is None:
+            seen = self._hint_sync_seen = collections.deque(maxlen=64)
+        try:
+            last = hint_sync_ipc.read_message(hint_sync_ipc.response_path(path))
+        except (OSError, ValueError):
+            last = {}
+        if request_id in seen or last.get("request_id") == request_id:
+            return False
+        seen.append(request_id)
+        request = dict(request_id=request_id, received_at=time.time())
+        self._publish_hint_sync_result(request, "received")
+        return request
+
+    def _publish_hint_sync_result(self, request, status):
+        configured = os.environ.get("CHESS_HINT_TURN_SYNC_FILE", "").strip()
+        if not configured:
+            return
+        try:
+            path = hint_sync_ipc.response_path(Path(configured).expanduser())
+            hint_sync_ipc.write_message(path, dict(request, status=status, updated_at=time.time()))
+        except OSError as exc:
+            self.log(f"[hint-sync] cannot write response: {type(exc).__name__}")
 
     def _hint_square_xy(self, square):
         try:

@@ -1,6 +1,6 @@
 """Real screen state machine with deterministic boards; no real capture/input."""
 from collections import Counter
-from threading import Event
+from threading import Event, Lock
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -25,6 +25,8 @@ def test_terminal_observation_finalizes_actual_game(tmp_path, fen, result):
     player._event_counts = Counter()
     player._govern_resources = Mock()
     player.stop_event = Event()
+    player._manual_result_lock = Lock()
+    player._manual_result_request = None
     player.log = Mock()
     runtime = RealtimeController.__new__(RealtimeController)
     runtime.player = player
@@ -65,3 +67,46 @@ def test_wait_stable_keeps_on_disk_hint(tmp_path):
     assert hint.is_file()
     player._set_state(ScreenState.RESYNC)
     assert not hint.exists()
+
+
+def test_manual_sync_worker_replies_to_same_request(tmp_path, monkeypatch):
+    import json
+    import time
+    from uuid import uuid4
+    import hint_sync_ipc
+
+    path = tmp_path / 'sync.request'
+    monkeypatch.setenv('CHESS_HINT_TURN_SYNC_FILE', str(path))
+    player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+    player.hint_mode = True
+    player.board = chess.Board()
+    player.stop_event = Event()
+    player.log = Mock()
+    player._resync_or_halt = Mock(return_value=True)
+    player.turn_ownership = Mock(return_value=dict(our_turn=False, expect='WAIT_OPPONENT'))
+    runtime = RealtimeController.__new__(RealtimeController)
+    runtime.player = player
+    runtime.broker = SimpleNamespace(request_full_frame=Mock())
+    request = dict(request='sync_live_turn', requested_at=time.time(), request_id=uuid4().hex)
+    before = player.board.fen()
+    events = []
+    publish = player._publish_hint_sync_result
+
+    def record(payload, status):
+        publish(payload, status)
+        events.append(json.loads(hint_sync_ipc.response_path(path).read_text(encoding='utf-8')))
+
+    player._publish_hint_sync_result = record
+    hint_sync_ipc.write_message(path, request)
+    assert runtime._handle_hint_turn_sync_request()
+    assert [event['status'] for event in events] == ['received', 'checking', 'opponent_turn']
+    assert all(event['request_id'] == request['request_id'] for event in events)
+    assert events[0]['received_at'] <= events[-1]['updated_at']
+    assert player.board.fen() == before
+    hint_sync_ipc.write_message(path, request)
+    assert not runtime._handle_hint_turn_sync_request()
+    hint_sync_ipc.write_message(path, dict(request, request_id=uuid4().hex, requested_at=time.time()-31))
+    assert not runtime._handle_hint_turn_sync_request()
+    path.write_text('{invalid', encoding='utf-8')
+    assert not runtime._handle_hint_turn_sync_request()
+    runtime.broker.request_full_frame.assert_called_once()
