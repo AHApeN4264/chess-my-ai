@@ -1,0 +1,464 @@
+"""Hint arrow overlay: draws the engine's best move on screen, never clicks.
+
+Reads data/autoplay/hint.json (written atomically by screen_autoplay in
+hint mode) and renders a fullscreen click-through arrow from -> to.
+Terminate the process to hide (the launcher does this on Stop).
+"""
+
+import json
+import math
+import os
+import sys
+import time
+from pathlib import Path
+
+import tkinter as tk
+import chess
+
+ROOT = Path(__file__).resolve().parents[1]
+_configured_hint_file = str(os.environ.get("CHESS_HINT_FILE", "") or "").strip()
+HINT_FILE = (
+    Path(_configured_hint_file).expanduser() if _configured_hint_file else
+    ROOT / "data" / "autoplay" / "hints" / "hint.json")
+if not HINT_FILE.is_absolute():
+    HINT_FILE = ROOT / HINT_FILE
+POLL_MS = 40
+
+
+def make_click_through(hwnd):
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u32 = ctypes.windll.user32
+        u32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+        u32.GetAncestor.restype = wintypes.HWND
+        u32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND,
+                                    ctypes.c_int, ctypes.c_int,
+                                    ctypes.c_int, ctypes.c_int, wintypes.UINT]
+        u32.SetWindowPos.restype = wintypes.BOOL
+        top = u32.GetAncestor(wintypes.HWND(hwnd), 2)
+        if not top:
+            return False
+        try:
+            get = u32.GetWindowLongPtrW
+            set_ = u32.SetWindowLongPtrW
+            get.argtypes = [wintypes.HWND, ctypes.c_int]
+            get.restype = ctypes.c_ssize_t
+            set_.restype = ctypes.c_ssize_t
+            set_.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+        except AttributeError:
+            get = u32.GetWindowLongW
+            set_ = u32.SetWindowLongW
+        ex = get(top, -20)
+        required = 0x20 | 0x80000 | 0x08000000 | 0x80
+        set_(top, -20, ex | required)
+        u32.SetWindowPos(top, wintypes.HWND(-1), 0, 0, 0, 0,
+                         0x0001 | 0x0002 | 0x0010 | 0x0020)
+        return (get(top, -20) & required) == required
+    except Exception as exc:
+        print(f"[hint-overlay] click-through unavailable: {exc}", flush=True)
+        return False
+
+
+class Overlay:
+    def __init__(self):
+        try:
+            import ctypes
+            try:
+                ctypes.windll.shcore.SetProcessDpiAwareness(2)
+            except Exception:
+                try:
+                    ctypes.windll.user32.SetProcessDPIAware()
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        self.root = tk.Tk()
+        r = self.root
+        r.overrideredirect(True)
+        r.attributes("-topmost", True)
+        r.attributes("-transparentcolor", "white")
+        r.attributes("-alpha", 0.48)
+        r.configure(bg="white")
+        r.geometry(f"{r.winfo_screenwidth()}x{r.winfo_screenheight()}+0+0")
+        r.bind("<Escape>", lambda _e: r.destroy())
+        self.canvas = tk.Canvas(r, bg="white", highlightthickness=0)
+        self.canvas.pack(fill="both", expand=True)
+        r.update_idletasks()
+        try:
+            if not make_click_through(r.winfo_id()):
+                raise RuntimeError("click-through or capture exclusion unavailable")
+        except Exception:
+            r.destroy()
+            raise
+        self._last_key = None
+
+    def _read_hint(self):
+        try:
+            if not HINT_FILE.exists():
+                return None
+            return json.loads(HINT_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+
+    @staticmethod
+    def _fmt_score(cp):
+        try:
+            if cp is None:
+                return ""
+            v = float(cp) / 100.0
+            return f" ({v:+.2f})"
+        except Exception:
+            return ""
+
+    def _scale_xy(self, x, y, h):
+        """Map payload (physical input pixels) into canvas pixels.
+
+        The engine writes physical pixels; the Tk canvas may live in a
+        different DPI space (e.g. 150% Windows scaling). The payload
+        carries the physical screen size, so the arrow lands on the
+        right squares on any scaling.
+        """
+        try:
+            cw = float(self.canvas.winfo_width() or 0)
+            ch = float(self.canvas.winfo_height() or 0)
+        except Exception:
+            cw = ch = 0.0
+        if cw <= 1 or ch <= 1:
+            try:
+                cw = float(self.root.winfo_screenwidth())
+                ch = float(self.root.winfo_screenheight())
+            except Exception:
+                return float(x), float(y)
+        try:
+            sw, sh = (h.get("screen") or [0, 0])
+            sw, sh = float(sw), float(sh)
+        except Exception:
+            sw = sh = 0.0
+        if sw > 1 and sh > 1:
+            return float(x) * cw / sw, float(y) * ch / sh
+        return float(x), float(y)
+
+    @staticmethod
+    def _square_center(uci, board, flipped=False):
+        try:
+            move = str(uci or "")
+            if len(move) < 4 or len(board) != 4:
+                return None
+            file_index = ord(move[0].lower()) - ord("a")
+            rank_index = int(move[1]) - 1
+            target_file = ord(move[2].lower()) - ord("a")
+            target_rank = int(move[3]) - 1
+            if any(not 0 <= value < 8 for value in (
+                    file_index, rank_index, target_file, target_rank)):
+                return None
+            left, top, right, bottom = [float(value) for value in board]
+            cell_width = (right - left) / 8.0
+            cell_height = (bottom - top) / 8.0
+            if cell_width <= 0 or cell_height <= 0:
+                return None
+
+            def center(file_value, rank_value):
+                col = 7 - file_value if flipped else file_value
+                row = rank_value if flipped else 7 - rank_value
+                return (left + (col + 0.5) * cell_width,
+                        top + (row + 0.5) * cell_height)
+
+            return center(file_index, rank_index), center(
+                target_file, target_rank)
+        except Exception:
+            return None
+
+    @staticmethod
+    def _arrow(c, x1, y1, x2, y2, w, fill, outline=None):
+        dx, dy = x2 - x1, y2 - y1
+        dist = math.hypot(dx, dy) or 1.0
+        ux, uy = dx / dist, dy / dist
+        k = max(0.6, min(1.4, w / 10.0))
+        head_len = min(52.0, max(26.0, dist * 0.22)) * k
+        head_w = w * 1.9
+        bx, by = x2 - ux * head_len, y2 - uy * head_len
+        px, py = -uy, ux
+        if outline is not None:
+            c.create_line(x1, y1, bx, by, fill=outline, width=w + 5,
+                          capstyle="round")
+        c.create_line(x1, y1, bx, by, fill=fill, width=w,
+                      capstyle="round")
+        c.create_polygon(
+            x2, y2,
+            bx + px * head_w / 2.0, by + py * head_w / 2.0,
+            bx - px * head_w / 2.0, by - py * head_w / 2.0,
+            fill=fill, outline=outline or fill, width=2)
+
+    @staticmethod
+    def _alternative_arrow(c, x1, y1, x2, y2, width, color):
+        dx, dy = x2 - x1, y2 - y1
+        distance = math.hypot(dx, dy)
+        if distance < 1:
+            return
+        ux, uy = dx / distance, dy / distance
+        length = min(34.0, max(14.0, distance * 0.20))
+        bx, by = x2 - ux * length, y2 - uy * length
+        half = max(6.0, width * 1.8)
+        c.create_line(x1, y1, bx, by, fill="black", width=width + 3, dash=(6, 5))
+        c.create_line(x1, y1, bx, by, fill=color, width=width, dash=(6, 5))
+        c.create_polygon(x2, y2, bx - uy * half, by + ux * half,
+                         bx + uy * half, by - ux * half,
+                         fill="", outline=color, width=2)
+
+    @staticmethod
+    def _prediction_arrows(h):
+        try:
+            position = chess.Board(str(h.get("fen") or ""))
+            if h.get("prediction_status"):
+                return []
+            if chess.Move.from_uci(str(h.get("uci"))) not in position.legal_moves:
+                return []
+            candidates = [h.get("uci")]
+            seen_uci = {str(h.get("uci") or "")}
+            for row in list(h.get("alternatives") or []):
+                if not isinstance(row, dict):
+                    continue
+                uci = str(row.get("uci") or "")
+                if not uci or uci in seen_uci:
+                    continue
+                seen_uci.add(uci)
+                candidates.append(uci)
+                if len(candidates) >= 4:
+                    break
+            arrows = []
+            seen = set()
+            for uci in candidates:
+                try:
+                    move = chess.Move.from_uci(str(uci))
+                    if move not in position.legal_moves:
+                        continue
+                    centers = Overlay._square_center(uci, h.get("board"), bool(h.get("flipped")))
+                    key = (move.from_square, move.to_square)
+                    if centers is not None and key not in seen:
+                        seen.add(key)
+                        arrows.append((len(arrows), centers))
+                except (ValueError, TypeError):
+                    continue
+            return arrows
+        except (ValueError, TypeError):
+            return []
+
+    def _draw(self, h):
+        c = self.canvas
+        c.delete("all")
+        prediction_only = h.get("kind") == "opponent_prediction"
+        if not prediction_only:
+            try:
+                position = chess.Board(str(h["fen"]))
+                if chess.Move.from_uci(str(h["uci"])) not in position.legal_moves:
+                    return
+            except (KeyError, ValueError, TypeError):
+                return
+        centers = self._square_center(
+            h.get("uci"), h.get("board"), bool(h.get("flipped", False)))
+        if centers is not None:
+            (fx, fy), (tx, ty) = centers
+            if h.get("piece_center"):
+                try:
+                    fx, fy = map(float, h["from"])
+                except (KeyError, TypeError, ValueError):
+                    pass
+        else:
+            try:
+                fx, fy = float(h["from"][0]), float(h["from"][1])
+                tx, ty = float(h["to"][0]), float(h["to"][1])
+            except (KeyError, TypeError, ValueError, IndexError):
+                if not prediction_only:
+                    return
+                fx = fy = tx = ty = None
+        has_arrow = fx is not None
+        if has_arrow:
+            x1, y1 = self._scale_xy(fx, fy, h)
+            x2, y2 = self._scale_xy(tx, ty, h)
+        else:
+            x1 = y1 = x2 = y2 = 0.0
+        try:
+            w = float(h.get("width") or 12.0)
+        except Exception:
+            w = 12.0
+        w = min(16.0, max(7.0, w))
+        if prediction_only:
+            colors = ("#2bff4d", "#43d965", "#62c77a", "#82b992")
+            for rank, centers in reversed(self._prediction_arrows(h)):
+                start, end = centers
+                if rank == 0 and h.get("piece_center"):
+                    try:
+                        start = tuple(map(float, h["from"]))
+                    except (KeyError, TypeError, ValueError):
+                        pass
+                ax, ay = self._scale_xy(*start, h)
+                bx, by = self._scale_xy(*end, h)
+                width = max(5.0, w * 0.85) if rank == 0 else max(2.5, w * (0.55 - rank * 0.06))
+                if rank == 0:
+                    self._arrow(c, ax, ay, bx, by, width, colors[rank], outline="black")
+                    r = width * 1.5
+                    c.create_oval(ax - r, ay - r, ax + r, ay + r,
+                                  outline=colors[rank], width=max(2.0, width * 0.35))
+                else:
+                    self._alternative_arrow(c, ax, ay, bx, by, width, colors[rank])
+            return
+        provisional = bool(h.get("provisional"))
+        move_color = "#ffb020" if provisional else "#35baff"
+        # FROM square highlight: big ring so the source square is obvious.
+        r = w * 1.6
+        c.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
+                      outline=move_color, width=max(3.0, w * 0.35))
+        c.create_oval(x1 - w / 2.0, y1 - w / 2.0, x1 + w / 2.0,
+                      y1 + w / 2.0, fill=move_color, outline="black",
+                      width=2)
+        # Expected opponent reply first (underneath), thin steel-blue.
+        try:
+            pf, pt = h.get("ponder_from"), h.get("ponder_to")
+            ponder_centers = self._square_center(
+                h.get("ponder_uci"), h.get("board"), bool(h.get("flipped", False)))
+            if ponder_centers is not None:
+                pf, pt = ponder_centers
+            if pf and pt:
+                px1, py1 = self._scale_xy(float(pf[0]), float(pf[1]), h)
+                px2, py2 = self._scale_xy(float(pt[0]), float(pt[1]), h)
+                self._arrow(c, px1, py1, px2, py2,
+                            max(3.0, w * 0.38), "#2bff4d")
+        except Exception:
+            pass
+        # PV chain: numbered dots for the planned squares (skip the
+        # first one — the main arrow already points there).
+        try:
+            for _i, _pt in enumerate(list(h.get("pv_pts") or [])[1:4]):
+                _dx, _dy = self._scale_xy(float(_pt[0]), float(_pt[1]), h)
+                _r = max(7.0, w * 0.62)
+                c.create_oval(_dx - _r, _dy - _r, _dx + _r, _dy + _r,
+                              fill="#ffd23f", outline="black", width=2)
+                c.create_text(_dx, _dy, text=str(_i + 2),
+                              font=("Segoe UI", 10, "bold"), fill="black")
+        except Exception:
+            pass
+        # Main best-move arrow on top.
+        self._arrow(c, x1, y1, x2, y2, w, move_color, outline="black")
+
+    def _tick(self):
+        try:
+            h = self._read_hint()
+            key = None
+            if h:
+                try:
+                    if h.get("kind") == "opponent_prediction":
+                        key = (
+                            h.get("kind"), h.get("game_id"),
+                            h.get("revision"), h.get("prediction_generation"),
+                            h.get("fen"), h.get("uci"),
+                            h.get("prediction_status"), h.get("prediction_san"),
+                            h.get("depth"), tuple(h.get("board") or ()), h.get("flipped"),
+                            tuple(str(row.get("uci") or row.get("san") or "")
+                                  for row in list(h.get("alternatives") or [])[:3]
+                                  if isinstance(row, dict)))
+                    else:
+                        key = (h.get("uci"), h.get("fen"), h.get("ts"))
+                except Exception:
+                    key = None
+            if h is None:
+                if self._last_key is not None:
+                    self.canvas.delete("all")
+                    self._last_key = None
+            elif key != self._last_key:
+                self._draw(h)
+                self._last_key = key
+        except Exception:
+            pass
+        try:
+            self.root.after(POLL_MS, self._tick)
+        except Exception:
+            pass
+
+    def run(self):
+        try:
+            self.root.after(POLL_MS, self._tick)
+            self.root.mainloop()
+        except Exception as exc:
+            print(f"[hint-overlay] exit: {exc}", flush=True)
+
+
+class ReviewOverlay(Overlay):
+    def _read_hint(self):
+        try:
+            path = Path(os.environ["CHESS_REVIEW_FILE"])
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (KeyError, OSError, ValueError):
+            return None
+
+    def _draw(self, h):
+        self.canvas.delete("all")
+        if h.get("kind") == "review_status":
+            try:
+                left, top, right, _bottom = [float(value) for value in h["board"]]
+                lx, board_top = self._scale_xy(left, top, h)
+                rx, _ = self._scale_xy(right, top, h)
+                width = max(220.0, rx - lx)
+                center_x = (lx + rx) / 2.0
+                top_y = max(8.0, board_top - 62.0)
+                box_width = min(620.0, width)
+                self.canvas.create_rectangle(
+                    center_x - box_width / 2.0, top_y,
+                    center_x + box_width / 2.0, top_y + 48.0,
+                    fill="#171717", outline="#d4b575", width=2)
+                self.canvas.create_text(
+                    center_x, top_y + 24.0,
+                    text=str(h.get("status") or "Судья подключён"),
+                    fill="#e5c88d", font=("Segoe UI", 12, "bold"),
+                    width=box_width - 18, justify="center")
+                return
+            except (KeyError, TypeError, ValueError):
+                return
+        try:
+            board = chess.Board(h["fen"])
+            played = chess.Move.from_uci(h["played_uci"])
+            best = chess.Move.from_uci(h["best_uci"])
+            if played not in board.legal_moves or best not in board.legal_moves:
+                return
+            moves = [(played, "#ffd23f")]
+            if best != played:
+                moves.append((best, "#ff5555"))
+            for move, color in moves:
+                centers = self._square_center(move.uci(), h["board"], h["flipped"])
+                if centers is None:
+                    continue
+                start, end = centers
+                x1, y1 = self._scale_xy(*start, h)
+                x2, y2 = self._scale_xy(*end, h)
+                self._arrow(self.canvas, x1, y1, x2, y2, 8, color, "black")
+            left, top, right, _bottom = [float(value) for value in h["board"]]
+            lx, board_top = self._scale_xy(left, top, h)
+            rx, _ = self._scale_xy(right, top, h)
+            width = max(220.0, rx - lx)
+            center_x = (lx + rx) / 2.0
+            top_y = max(8.0, board_top - 62.0)
+            rating = int(h.get("rating", 0))
+            category = str(h.get("category") or "Оценка")
+            headline = f"Судья: {rating}/10 · {category}"
+            better = str(h.get("better_line") or "")
+            detail = str(h.get("detail") or "")
+            second = f"Лучше: {better}" if better else detail
+            box_width = min(620.0, width)
+            self.canvas.create_rectangle(
+                center_x - box_width / 2.0, top_y,
+                center_x + box_width / 2.0, top_y + 52.0,
+                fill="#171717", outline="#d4b575", width=2)
+            self.canvas.create_text(
+                center_x, top_y + 15.0, text=headline, fill="#e5c88d",
+                font=("Segoe UI", 13, "bold"), width=box_width - 18,
+                justify="center")
+            self.canvas.create_text(
+                center_x, top_y + 37.0, text=second, fill="#efede8",
+                font=("Segoe UI", 10), width=box_width - 18,
+                justify="center")
+        except (KeyError, ValueError, TypeError):
+            return
+
+
+if __name__ == "__main__":
+    (ReviewOverlay() if "--review" in sys.argv else Overlay()).run()

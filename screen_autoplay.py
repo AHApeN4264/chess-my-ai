@@ -41,7 +41,8 @@ if os.name == 'nt' and os.environ.get("CHESS_DIAGNOSTIC_SAFE_MODE") != "1":
 
 from config import BEST_MODEL_PATH
 from engine.search import SearchLimits
-from screen_authority import material_verdict, reconcile_reconstruction
+from gui.screen.screen_authority import material_verdict, reconcile_reconstruction
+from gui.screen.runtime_diagnostics import RuntimeDiagnostics
 
 pyautogui.PAUSE = 0.0001
 pyautogui.FAILSAFE = True
@@ -69,6 +70,9 @@ def _json_report_value(value):
 def _emit_runtime_diagnostic(owner, diagnostic_id, level, stage, reason,
                              context=None, action="", interval_s=3.0):
     try:
+        recorder = getattr(owner, "_record_problem", None)
+        if recorder is not None:
+            recorder(stage, reason, {"context": context, "action": action}, level)
         history = getattr(owner, "_runtime_diagnostic_history", None)
         lock = getattr(owner, "_runtime_diagnostic_lock", None)
         if not isinstance(history, dict) or lock is None:
@@ -1122,12 +1126,14 @@ class ScreenBoardDetector:
             _, left, top, size, cur_meta = best_gap
 
         refined = BoardGeometry(left, top, size)
+        _, final_meta = self._checker_fit(
+            self._sample_cells(opt_map, left, top, size, _pad=_pad, _prad=_prad))
         return refined, {
             "refined": (left != geom.left or top != geom.top or
                         size != geom.size),
             "from": (geom.left, geom.top, geom.size),
             "to": (left, top, size),
-            "checker": cur_meta or {},
+            "checker": final_meta,
         }
 
     @staticmethod
@@ -1406,6 +1412,7 @@ class ScreenBoardDetector:
         if self._cancelled(cancel_event):
             return None
         candidates = self._full_candidates(opt_map, cancel_event=cancel_event)
+        self.last_search_diag = {"candidates": len(candidates)}
         if self._cancelled(cancel_event):
             return None
         seen = set()
@@ -1457,6 +1464,9 @@ class ScreenBoardDetector:
                     pass
                 fallback, _fallback_meta = self._dominant_color_checker_fallback(
                     bgr, cancel_event=cancel_event)
+                self.last_search_diag["fallback"] = (
+                    _fallback_meta.get("reason", _fallback_meta.get("source", "unknown"))
+                    if isinstance(_fallback_meta, dict) else "unknown")
                 if fallback is not None:
                     return fallback
             return None
@@ -6042,6 +6052,10 @@ class RealtimeController:
         self._vision_lock = threading.Lock()
 
     def _select_capture_backend(self):
+        if getattr(self.player, "_move_review", None) is not None:
+            self.broker.use_dxcam = False
+            self.broker.target_capture_hz = 30
+            return False
         selected = "mss"
         measured = False
         try:
@@ -6535,6 +6549,8 @@ class RealtimeController:
 
     def ai_turn(self):
         player = self.player
+        if getattr(player, "_move_review", None) is not None:
+            return False
         if bool(getattr(player, "_turn_uncertain", False)):
             return False
         try:
@@ -6674,6 +6690,9 @@ class RealtimeController:
 
     def can_click(self, points=None):
         self._last_window_block = None
+        if getattr(self.player, "_move_review", None) is not None:
+            self._last_window_block = "move-review-read-only"
+            return False
         if _board_window_in_background(self.player, getattr(self, "board_hwnd", None)):
             self._last_window_block = "board-not-foreground"
             return False
@@ -7322,6 +7341,19 @@ class RealtimeController:
             except Exception:
                 pass
             return False
+        reviewer = getattr(player, "_move_review", None)
+        if reviewer is not None:
+            position = source_tracker.board
+            mover = "white" if position.turn else "black"
+            if getattr(player, "side", None) in (mover, "both"):
+                reviewer.submit(position.copy(stack=True), transition.move,
+                                board_box=player._input_board_box(),
+                                flipped=bool(player.flipped))
+            player.move_count += 1
+            player._publish_status()
+            self._last_commit_reason = CommitStatus.SUCCESS
+            self._mark_progress("review:" + transition.move.uci())
+            return True
         if commit_state["turn_resolved"]:
             try:
                 player.log(f"[realtime] turn uncertainty resolved by observed opponent move "
@@ -8895,6 +8927,8 @@ class RealtimeController:
         return 400_000_000 + min(800_000_000, 80_000_000 * max(0, dist))
 
     def _send_move_input(self, mode, source, destination, move, revision):
+        if getattr(self.player, "_move_review", None) is not None:
+            raise OSError("move-review-read-only")
         if not self._guard_duplicate_move_input(move, revision):
             raise OSError(self._last_execute_block or
                           "input-already-sent-awaiting-position-proof")
@@ -14400,6 +14434,8 @@ class RealtimeController:
         player = self.player
         if not self._initialize_until_ready("startup"):
             return 0
+        if getattr(player, "_move_review", None) is not None:
+            player.log("[move-review] board ready")
         self.sanity_thread = threading.Thread(target=self._sanity_loop, daemon=True, name="realtime-sanity")
         self.sanity_thread.start()
         try:
@@ -14454,6 +14490,8 @@ class RealtimeController:
                         continue
                     return 0
                 if player.board.is_game_over():
+                    if getattr(player, "_move_review", None) is not None:
+                        return 0
                     if not player._check_game_end():
                         self.broker.request_full_frame()
                         now = time.monotonic()
@@ -14959,7 +14997,8 @@ class ScreenAutoPlayer:
                    blitz_start_moves=6,
                    turbo=False, hint_mode=False, blitz3=False,
                     click_mode="auto", performance=False, autoplay_profile="realtime", realtime_profile=None,
-                    control_hwnd=None, control_window_topmost=True):
+                    control_hwnd=None, control_window_topmost=True, move_review=None):
+        self._move_review = move_review
         self._control_window = ControlWindowManager(log=self.log)
         self._control_window.set_enabled(bool(control_window_topmost))
         try:
@@ -15054,7 +15093,7 @@ class ScreenAutoPlayer:
         self.dry_click = bool(dry_click)
         self.observe_only = bool(observe_only)
         try:
-            if bool(observe_only):
+            if bool(observe_only) or move_review is not None:
                 self.game_mode = "OBSERVE_ONLY"
             elif bool(hint_mode):
                 self.game_mode = "HINT_ONLY"
@@ -15167,6 +15206,8 @@ class ScreenAutoPlayer:
             _root_dir = Path(__file__).resolve().parent
             _autoplay_dir = self._resolve_runtime_data_dir(
                 _root_dir, self.hint_mode)
+            if move_review is not None:
+                _autoplay_dir = _autoplay_dir / "move-review"
             _autoplay_dir.mkdir(parents=True, exist_ok=True)
             self._autoplay_data_dir = _autoplay_dir
             self._status_path = _autoplay_dir / "status.json"
@@ -15282,7 +15323,7 @@ class ScreenAutoPlayer:
         self._elo_recorded = False
         self._elo_live_inflight = False
         try:
-            from inner_elo import OpponentStrengthAnalyzer as _OSA
+            from analysis.inner_elo import OpponentStrengthAnalyzer as _OSA
             self._strength_analyzer = _OSA(
                 store_path=(self._runtime_data_dir() / "opponent_strength.json"
                             if self.hint_mode else None))
@@ -15303,12 +15344,12 @@ class ScreenAutoPlayer:
 
 
         try:
-            from inner_elo import OpponentProfiler as _OP
+            from analysis.inner_elo import OpponentProfiler as _OP
             self._profiler = _OP()
         except Exception:
             self._profiler = None
         try:
-            from inner_elo import load_state as _elo_load_state
+            from analysis.inner_elo import load_state as _elo_load_state
             _elo_state = (_elo_load_state(data_dir=self._runtime_data_dir())
                           if self.hint_mode else _elo_load_state())
             self._fast_threshold = float(
@@ -15445,7 +15486,8 @@ class ScreenAutoPlayer:
 
         if self.engine_mode == "stockfish":
             self.engine = None
-            self._init_stockfish()
+            if move_review is None:
+                self._init_stockfish()
         else:
             from engine.uci import UCIEngine
             self.engine = UCIEngine(model_path=self.model_path)
@@ -15496,7 +15538,7 @@ class ScreenAutoPlayer:
         self._fresh_local_move_uci = None
         self._no_legal_streak = 0
         self._coord_stale_rejects = 0
-        self._game_id = f"autoplay-{int(time.time())}"
+        self._game_id = f"autoplay-{time.time_ns()}-{os.getpid()}"
         self._series_game_index = 1
         self._series_results = []
         self._auto_new_game_enabled = bool(auto_new_game)
@@ -15746,6 +15788,7 @@ class ScreenAutoPlayer:
         self._input_calibrated = False
         self.raw_log = log
         self._session_started = time.monotonic()
+        self._runtime_reports = RuntimeDiagnostics()
         self._session_id = f"{int(time.time())}-{os.getpid()}"
         self._game_library_lock = threading.RLock()
         self._library_game = None
@@ -15813,6 +15856,65 @@ class ScreenAutoPlayer:
         except Exception:
             pass
 
+    def _record_problem(self, stage, reason, detail="", level="warning"):
+        reports = getattr(self, "_runtime_reports", None)
+        if reports is not None:
+            reports.issue(stage, reason, detail, level)
+
+    def _set_latency(self, stage, milliseconds):
+        value = round(float(milliseconds), 1)
+        self.latency[stage] = value
+        reports = getattr(self, "_runtime_reports", None)
+        if reports is not None:
+            reports.timing(stage, value)
+
+    def _log_problem_report(self, force=False):
+        reports = getattr(self, "_runtime_reports", None)
+        if reports is None:
+            return
+        try:
+            now = time.monotonic()
+            board = getattr(self, "board", None)
+            geom = getattr(self, "geom", None)
+            metrics = getattr(self, "metrics", {}) or {}
+            state = getattr(self, "state", "unknown")
+            progress_age = round(max(0.0, now - getattr(self, "_last_progress_at", now)), 2)
+            context = {
+                "state": str(state),
+                "state_age_s": round(max(0.0, now - getattr(self, "_state_entered", now)), 2),
+                "progress_age_s": progress_age,
+                "long_internal_wait": bool(state in (ScreenState.WAIT_STABLE, ScreenState.SYNC_POSITION)
+                                           and progress_age >= 5.0),
+                "progress": getattr(self, "_last_progress_label", None),
+                "screen_verified": bool(getattr(self, "_screen_state_verified", False)),
+                "screen_proof": getattr(self, "_screen_state_proof", None),
+                "last_move": getattr(self, "_last_move_uci", None),
+                "fen": board.fen() if board is not None else None,
+                "geometry": ([int(geom.left), int(geom.top), int(geom.size)]
+                             if geom is not None else None),
+                "flipped": bool(getattr(self, "flipped", False)),
+                "window_paused": bool(getattr(self, "_board_window_paused", False)),
+                "resyncs": int(getattr(self, "_resyncs", 0) or 0),
+                "vision_fail_streak": int(getattr(self, "_vision_fail_streak", 0) or 0),
+                "capture_fps": metrics.get("capture_fps"),
+                "capture_p95_ms": metrics.get("capture_p95_ms"),
+                "last_opponent_proof": getattr(self, "_last_opponent_screen_proof", None),
+                "stop_reason": getattr(self, "_stop_reason", None),
+            }
+            report = reports.report(context, force=force)
+            if report is not None:
+                report["final"] = bool(force)
+                issues = report["issues"]
+                slow = report["slow_stages"]
+                if issues or slow or context["long_internal_wait"]:
+                    reasons = ", ".join(f"{row['stage']}/{row['reason']} ×{row['count']}" for row in issues[:4]) or "нет"
+                    delays = ", ".join(f"{row['stage']} {row['max_ms']}ms" for row in slow[:4]) or "нет"
+                    self.log(f"[problem-summary] state={state} progress_age={progress_age}s "
+                             f"issues={reasons} slow={delays} long_wait={context['long_internal_wait']}")
+                self.log("[problem-report] " + json.dumps(report, ensure_ascii=False, default=_json_report_value, sort_keys=True))
+        except Exception:
+            pass
+
     def slog(self, tag: str, fields: dict):
         try:
             payload = {"event": str(tag)}
@@ -15827,6 +15929,8 @@ class ScreenAutoPlayer:
         self._event_counts[f"progress:{label}"] += 1
 
     def _diag_exception(self, where: str, exc: BaseException, action: str = "continue", critical: bool = False):
+        self._record_problem(where, type(exc).__name__, f"{exc}; action={action}",
+                             "error" if critical else "warning")
         key = f"{where}:{type(exc).__name__}:{exc}"
         self._error_counts[where] += 1
         count = self._error_counts[where]
@@ -16156,19 +16260,26 @@ class ScreenAutoPlayer:
                         self._wait_stable_watchdog_last_at = 0.0
                     self._event_counts[f"state:{state}"] += 1
         if changed:
+            reports = getattr(self, "_runtime_reports", None)
+            if prev is not None and reports is not None:
+                reports.timing(f"state:{prev}", age * 1000.0)
             self.log(f"[state] {prev or 'INIT'} -> {state} previous_age={age:.3f}s")
-            try:
-                if (bool(getattr(self, "hint_mode", False))
-                        and state in (ScreenState.SYNC_POSITION,
-                                      ScreenState.WAIT_STABLE,
-                                      ScreenState.RESYNC)):
+            if state in (ScreenState.SYNC_POSITION, ScreenState.RESYNC):
+                try:
                     self._hint_retire_arrow()
-            except Exception:
-                pass
+                except Exception:
+                    pass
             try:
                 self._govern_resources()
             except Exception:
                 pass
+            if state == ScreenState.GAME_OVER:
+                reviewer = getattr(self, "_move_review", None)
+                if reviewer is not None:
+                    try:
+                        reviewer.finish_game(getattr(self, "_last_game_result", "*"))
+                    except Exception as exc:
+                        self._diag_error("judge", "postgame-report", exc)
 
 
     def _wait_stable_recovery_reason(self, now=None):
@@ -16183,8 +16294,8 @@ class ScreenAutoPlayer:
             if due > 0.0 and current >= due:
                 return "screen-refresh-exception"
             entered = float(getattr(self, "_state_entered", current) or current)
-            timeout = float(STATE_TIMEOUTS.get(
-                ScreenState.WAIT_STABLE, 10.0))
+            timeout = min(4.0, float(STATE_TIMEOUTS.get(
+                ScreenState.WAIT_STABLE, 10.0)))
             if current - entered > timeout:
                 return "wait-stable-timeout"
         except Exception:
@@ -16523,8 +16634,7 @@ class ScreenAutoPlayer:
                         self._startup_piece_baseline = piece_baseline
                         self._startup_raw_baseline = raw_baseline
                         self._startup_grad_baseline = grad_baseline
-                        if not self._realtime_enabled() and not bool(
-                                getattr(self, "hint_mode", False)):
+                        if not self._realtime_enabled():
                             try:
                                 self._force_startpos_calibration(frame)
                             except Exception as exc:
@@ -16639,6 +16749,10 @@ class ScreenAutoPlayer:
         broker = getattr(self, "_broker", None)
         if broker is not None and getattr(self, "autoplay_profile", "legacy") == "realtime":
             broker.realtime = True
+            if getattr(self, "_move_review", None) is not None:
+                broker.target_capture_hz = 30
+                broker.use_dxcam = False
+                return
             broker.target_capture_hz = profile.target_capture_hz
             selected = os.environ.get("CHESS_CAPTURE_BACKEND", "").strip().lower()
             broker.use_dxcam = selected == "dxgi" or (selected != "mss" and profile.target_capture_hz >= 120)
@@ -17386,6 +17500,16 @@ class ScreenAutoPlayer:
             return False
         return None
 
+    def _screen_orientation_hint(self, frame):
+        try:
+            bottom, evidence = self._auto_side_luminance_fallback(frame)
+            confidence = float((evidence or {}).get("confidence", 0.0) or 0.0)
+            if bottom in ("white", "black") and confidence >= 0.72:
+                return bottom == "black", evidence
+        except Exception:
+            pass
+        return None, {}
+
     def _select_orientation(self):
         preferred = self._preferred_flipped_for_side()
         if preferred is not None:
@@ -17394,13 +17518,11 @@ class ScreenAutoPlayer:
             self.flipped = False
 
     def _sync_opening_orientation(self, frame):
-        if (getattr(self, "side_mode", "auto") not in ("white", "black")
-                or self.sampler is None):
+        if self.sampler is None or frame is None:
             return False
-        bottom, _ = self._auto_side_luminance_fallback(frame)
-        if bottom not in ("white", "black"):
+        flipped, evidence = self._screen_orientation_hint(frame)
+        if flipped is None:
             return False
-        flipped = bottom == "black"
         if flipped == bool(self.flipped):
             return False
         live = self._live_occ_for_orientation(frame, flipped)
@@ -17408,23 +17530,20 @@ class ScreenAutoPlayer:
             return False
         occupied = set(live[0])
         start = chess.Board()
-        if len(occupied) != 32 or len(occupied.symmetric_difference(start.piece_map())) > 4:
+        diff, jaccard, count_delta = self._occupancy_board_score(start, occupied)
+        if (len(occupied) < 28 or len(occupied) > 32
+                or int(count_delta) != 0 or int(diff) > 8
+                or float(jaccard) < 0.75):
             return False
-        previous_flip, previous_sampler_flip = self.flipped, self.sampler.flipped
-        self.flipped = self.sampler.flipped = flipped
-        try:
-            recognized, _ = self._screen_only_template_board(frame)
-        finally:
-            self.flipped, self.sampler.flipped = previous_flip, previous_sampler_flip
-        if recognized is None or set(recognized.piece_map()) != occupied:
-            return False
-        target = recognized.board_fen()
         opening = self._opening_from_live_occupancy(frame, orientation=flipped)
-        if opening is None or opening["board"].board_fen() != target:
-            return False
-        self._verified_opening_flipped = flipped
         self.flipped = self.sampler.flipped = flipped
-        self.log(f"[orientation] screen opening confirmed flipped={flipped} player_side={self.side}")
+        if opening is not None:
+            self._verified_opening_flipped = flipped
+        self.log(
+            f"[orientation] board-derived flipped={flipped} "
+            f"player_side={self.side} confidence="
+            f"{float((evidence or {}).get('confidence', 0.0) or 0.0):.3f} "
+            f"proof={'legal-opening' if opening is not None else 'piece-luminance'}")
         return True
 
 
@@ -17480,7 +17599,10 @@ class ScreenAutoPlayer:
                 else:
                     stable_hits = 0
                     stable_since = None
-                if (stable_hits >= 2 and now - stable_since >= 0.06
+                minimum_stable = 0.035 if (
+                    bool(getattr(self, "hint_mode", False))
+                    or getattr(self, "_move_review", None) is not None) else 0.06
+                if (stable_hits >= 2 and now - stable_since >= minimum_stable
                         and probe_state is not None):
                     self._poll_mode = "confirm"
                     return current, True
@@ -17863,9 +17985,13 @@ class ScreenAutoPlayer:
                 and self._board_style_theme_same(cached[0], theme_sig)):
             return cached[1]
         root = Path(__file__).resolve().parent / "data" / "autoplay"
+        from screen_vision import LABELS
+        merged = {label: [] for label in LABELS}
+        loaded = False
         for filename in (
                 "green_180_shape_templates.npz",
                 "green_cream_coordinates_shape_templates.npz",
+                "green_silhouette_208_128_shape_templates.npz",
                 "brown_outline_reference_shape_templates.npz"):
             path = root / filename
             signature_path = path.with_name(path.stem + ".theme.json")
@@ -17877,28 +18003,36 @@ class ScreenAutoPlayer:
                         or not self._board_style_theme_same(
                             saved_sig, theme_sig)):
                     continue
-                from screen_vision import LABELS
                 with np.load(path, allow_pickle=False) as archive:
                     if set(archive.files) != set(LABELS):
                         continue
-                    templates = {}
+                    bank = {}
                     for label in LABELS:
                         values = np.asarray(archive[label], dtype=np.float32)
                         if (values.ndim != 3 or len(values) == 0
                                 or values.shape[1:] != (40, 40)
                                 or len(values) > 64
                                 or not np.isfinite(values).all()):
-                            templates = None
+                            bank = None
                             break
-                        templates[label] = values.copy()
-                if templates is None:
+                        bank[label] = values.copy()
+                if bank is None:
                     continue
-                self._board_style_shape_template_cache = (
-                    saved_sig, templates)
-                return templates
+                for label in LABELS:
+                    merged[label].extend(bank[label])
+                loaded = True
             except Exception:
                 continue
-        return None
+        if not loaded:
+            return None
+        templates = {}
+        for label in LABELS:
+            values = merged[label]
+            if not values:
+                return None
+            templates[label] = np.asarray(values[-64:], dtype=np.float32)
+        self._board_style_shape_template_cache = (str(theme_sig), templates)
+        return templates
 
     @staticmethod
     def _board_style_theme_same(a, b):
@@ -18147,6 +18281,10 @@ class ScreenAutoPlayer:
         for signature, cache_name, filename in (
                 ("144,192,160|96,144,96|128", "_green_silhouette_piece_bank",
                  "green_silhouette_piece_templates.npz"),
+                ("208,240,240|80,144,112|160", "_green_cream_piece_bank",
+                 "green_cream_coordinates_shape_templates.npz"),
+                ("208,240,240|80,144,112|128", "_green_silhouette_208_piece_bank",
+                 "green_silhouette_208_128_piece_templates.npz"),
                 ("176,224,240|96,128,176|120", "_brown_outline_piece_bank",
                  "brown_outline_reference_piece_templates.npz")):
             if not self._board_style_theme_same(signature, cur_sig):
@@ -18162,7 +18300,7 @@ class ScreenAutoPlayer:
                         if set(archive.files) == set(LABELS):
                             items = {label: np.asarray(archive[label], dtype=np.float32)
                                      for label in LABELS}
-                            if all(vals.ndim == 3 and 0 < len(vals) <= 16
+                            if all(vals.ndim == 3 and 0 < len(vals) <= 64
                                    and vals.shape[1:] == (40, 40) and np.isfinite(vals).all()
                                    for vals in items.values()):
                                 skin_bank = items
@@ -18170,9 +18308,8 @@ class ScreenAutoPlayer:
                     pass
                 setattr(self, cache_name, skin_bank)
             for label, samples in skin_bank.items():
-                out[label] = (np.concatenate((out[label], samples), axis=0)[-24:]
+                out[label] = (np.concatenate((out[label], samples), axis=0)[-64:]
                               if label in out else samples)
-            break
         try:
             seeded = self._screen_skin_seed_bank(frame, cur_sig)
             for key, arr in seeded.items():
@@ -18891,6 +19028,63 @@ class ScreenAutoPlayer:
         except Exception as exc:
             return None, {"reason": f"{type(exc).__name__}: {exc}"}
 
+    def _opponent_move_visual_guard(self, move, frame, proof=None, direct=False):
+        if self.board is None or move is None or move not in self.board.legal_moves:
+            return False, "illegal-move"
+        mover = "white" if self.board.turn else "black"
+        other = "black" if self.board.turn else "white"
+        try:
+            source, source_ev = self._square_luminance_side_evidence(frame, move.from_square)
+            target, target_ev = self._square_luminance_side_evidence(frame, move.to_square)
+        except Exception:
+            source = target = None
+            source_ev = target_ev = {}
+        if (source == mover and (source_ev or {}).get("hard_color")
+                and not self.board.is_castling(move)):
+            return False, "source-still-occupied-by-mover"
+        if target == other and (target_ev or {}).get("hard_color"):
+            return False, "destination-still-occupied-by-opponent"
+        if self.board.is_capture(move) and not direct:
+            evidence = proof or {}
+            hits = int(evidence.get("temporal_hits", 0) or 0)
+            raw_confidence = evidence.get("confidence", 0.0)
+            try:
+                confidence = float(raw_confidence or 0.0)
+            except (TypeError, ValueError):
+                confidence = {"strong": 0.90, "good": 0.75, "relaxed": 0.60}.get(
+                    str(raw_confidence).lower(), 0.0)
+            target_confirmed = target == mover and bool((target_ev or {}).get("hard_color"))
+            if not ((hits >= 2 and confidence >= 0.65) or
+                    (target_confirmed and confidence >= 0.85)):
+                return False, "capture-needs-confirmation"
+        return True, "visual-guard-passed"
+
+    def _confirm_exact_opponent_occupancy(self, frame, now=None):
+        move, evidence = self._unique_occupancy_legal_move(frame)
+        if move is None:
+            self._exact_opponent_pending = None
+            return None, {}
+        ok, _ = self._opponent_move_visual_guard(move, frame, direct=True)
+        if not ok:
+            self._exact_opponent_pending = None
+            return None, {}
+        if self.board.is_capture(move):
+            side, detail = self._square_luminance_side_evidence(frame, move.to_square)
+            if side != ("white" if self.board.turn else "black") or not detail.get("hard_color"):
+                self._exact_opponent_pending = None
+                return None, {}
+        now = time.monotonic() if now is None else now
+        key = (self.board.fen(), move.uci())
+        pending = getattr(self, "_exact_opponent_pending", None)
+        if pending is None or pending[0] != key:
+            self._exact_opponent_pending = (key, frame, now)
+            return None, {}
+        if pending[1] is frame or now - pending[2] < 0.08:
+            return None, {}
+        self._exact_opponent_pending = None
+        return move, {**evidence, "transition_proven": True,
+                      "temporal_hits": 2, "confidence": 0.90}
+
     def _match_board_by_occupancy(self, board: chess.Board, frame,
                                   *, max_diff: int = 2):
         maps = self._screen_occupancy_sets(frame)
@@ -19013,6 +19207,8 @@ class ScreenAutoPlayer:
             reaction_ms = (
                 max(0.0, (now_accept - first_visual_change_at) * 1000.0)
                 if first_visual_change_at is not None else 0.0)
+            if reaction_ms > 0:
+                self._set_latency("opponent_reaction_ms", reaction_ms)
             self.log(
                 f"[opponent-watch] MOVE CONFIRMED {mv.uci()} "
                 f"by {source_name} after={elapsed_ms:.0f}ms "
@@ -20164,6 +20360,114 @@ class ScreenAutoPlayer:
         except Exception:
             return True
 
+    def _try_highlighted_one_ply_from_anchor(
+            self, base_board, frame, source, flipped=None):
+        try:
+            if (not str(source or "").startswith("game-library:")
+                    or base_board is None or frame is None
+                    or self.sampler is None):
+                return False
+            screen_hint, _orientation_evidence = self._screen_orientation_hint(frame)
+            preferred = (screen_hint if screen_hint is not None
+                         else self._preferred_flipped_for_side())
+            use_flipped = bool(
+                preferred if preferred is not None
+                else (self.flipped if flipped is None else flipped))
+            old_flipped = bool(self.flipped)
+            old_sampler_flipped = bool(
+                getattr(self.sampler, "flipped", old_flipped))
+            try:
+                self.flipped = use_flipped
+                self.sampler.flipped = use_flipped
+                live = self._live_occ_for_orientation(frame, use_flipped)
+                if live is None:
+                    return False
+                occupied = set(live[0])
+                screen_turn, evidence = self._infer_turn_from_highlights(
+                    frame, occupied, board_hint=base_board)
+            finally:
+                self.flipped = old_flipped
+                self.sampler.flipped = old_sampler_flipped
+            if (screen_turn is None or bool(screen_turn) == bool(base_board.turn)
+                    or str((evidence or {}).get("mover") or "") !=
+                    ("white" if base_board.turn else "black")):
+                return False
+            destinations = {
+                chess.parse_square(str(name))
+                for name in list((evidence or {}).get("dest") or [])
+                if str(name) in chess.SQUARE_NAMES
+            }
+            if not destinations:
+                return False
+            matches = []
+            for move in list(base_board.legal_moves):
+                piece = base_board.piece_at(move.from_square)
+                if (piece is None or piece.color != base_board.turn
+                        or move.to_square not in destinations):
+                    continue
+                candidate = base_board.copy(stack=True)
+                candidate.push(move)
+                diff, jaccard, count_delta = self._occupancy_board_score(
+                    candidate, occupied)
+                if (int(diff) == 0 and int(count_delta) == 0
+                        and float(jaccard) >= 0.985):
+                    matches.append((move, candidate))
+            if len(matches) != 1:
+                return False
+            move, target = matches[0]
+            if self.stop_event.is_set() or _board_window_in_background(self):
+                return False
+            frame2 = self._capture()
+            if (frame2 is None or frame2 is frame or self.stop_event.is_set()
+                    or _board_window_in_background(self)):
+                return False
+            live2 = self._live_occ_for_orientation(frame2, use_flipped)
+            if live2 is None:
+                return False
+            diff2, jaccard2, count_delta2 = self._occupancy_board_score(
+                target, set(live2[0]))
+            if (int(diff2) != 0 or int(count_delta2) != 0
+                    or float(jaccard2) < 0.985
+                    or not self._screen_turn_evidence_matches(
+                        target, frame2, required=True, source=source,
+                        flipped=use_flipped)):
+                return False
+            self.board = target
+            self.flipped = use_flipped
+            self.sampler.flipped = use_flipped
+            self._last_move_uci = move.uci()
+            self._resume_source = f"{source}+highlight-one-ply"
+            self._screen_state_verified = True
+            self._screen_state_proof = self._resume_source
+            self._resume_checkpoint_disabled = False
+            self._resume_checkpoint_disabled_reason = None
+            self._resume_checkpoint_disabled_until = 0.0
+            self._force_fresh_search = True
+            self._searched_revision = None
+            self._verify_attempts = 0
+            try:
+                self._observer.confirm(target.fen())
+            except Exception:
+                pass
+            try:
+                self.baseline = self.sampler.square_images(frame2)
+                self.last_frame_bgr = self._board_roi_gray(frame2)
+            except Exception:
+                pass
+            try:
+                self._save_resume_checkpoint("startup-highlight-catchup")
+            except Exception:
+                pass
+            self.log(
+                f"[resume-catchup] RUNNING GAME RECOVERED from highlighted "
+                f"legal ply source={source} move={move.uci()} "
+                f"turn={'white' if target.turn else 'black'} "
+                f"two_frame_occupancy=exact")
+            return True
+        except Exception as exc:
+            self._diag_error("resume", "highlight-one-ply", exc)
+            return False
+
     def _try_startup_legal_catchup_from_anchor(
             self, base_board, frame, source, flipped=None,
             max_plies=5, anchor_meta=None):
@@ -20197,10 +20501,12 @@ class ScreenAutoPlayer:
             except Exception:
                 return False
 
+            screen_hint, _orientation_evidence = self._screen_orientation_hint(frame)
             preferred = self._preferred_flipped_for_side()
             use_flipped = bool(
-                preferred if preferred is not None
-                else (self.flipped if flipped is None else flipped))
+                screen_hint if screen_hint is not None
+                else (preferred if preferred is not None
+                      else (self.flipped if flipped is None else flipped)))
 
             live = self._live_occ_for_orientation(frame, use_flipped)
             if live is None:
@@ -20265,6 +20571,10 @@ class ScreenAutoPlayer:
                 self.sampler.flipped = old_sampler_flipped
 
             if not seq:
+                if self._try_highlighted_one_ply_from_anchor(
+                        base, frame, source, use_flipped):
+                    self._startup_catchup_last_result = True
+                    return True
                 self.log(
                     f"[resume-catchup] no proven legal continuation "
                     f"source={source} base_diff={base_diff} "
@@ -21930,6 +22240,16 @@ class ScreenAutoPlayer:
                     "authoritative": False,
                 },
             }
+            if (not self.board.is_castling(move)
+                    and dst_side == ("white" if ai_color == chess.WHITE else "black")
+                    and bool((dst_ev or {}).get("hard_color", False))):
+                ev["reason"] = "live-destination-is-friendly"
+                return False, ev
+            if (src_side in ("white", "black")
+                    and src_side != ("white" if ai_color == chess.WHITE else "black")
+                    and bool((src_ev or {}).get("hard_color", False))):
+                ev["reason"] = "live-source-is-opponent"
+                return False, ev
 
             configured_side = (
                 self.side
@@ -25583,6 +25903,8 @@ class ScreenAutoPlayer:
                     last = base.pop() if base.move_stack else None
                     if hint_mode and (last is None or last != mv):
                         local_ok = False
+                    if last == mv and self._castling_alternative(base, mv) is not None:
+                        local_ok = False
                     if last is not None and last == mv and base.is_castling(mv):
                         if chess.square_file(mv.to_square) > chess.square_file(mv.from_square):
                             rook_from = chess.H1 if base.turn == chess.WHITE else chess.H8
@@ -25942,12 +26264,14 @@ class ScreenAutoPlayer:
                 return None
 
             start = chess.Board()
-            pref = (self._preferred_flipped_for_side()
-                    if orientation is None else bool(orientation))
+            screen_hint, _orientation_evidence = self._screen_orientation_hint(frame)
+            pref = (bool(orientation) if orientation is not None
+                    else (screen_hint if screen_hint is not None
+                          else self._preferred_flipped_for_side()))
             auto_side = str(getattr(self, "side_mode", "")) == "auto"
 
             orientation_items = []
-            if not auto_side and pref is not None and bool(pref) in maps:
+            if pref is not None and bool(pref) in maps:
                 orientation_items.append((bool(pref), maps[bool(pref)]))
             else:
                 orientation_items.extend(
@@ -26114,7 +26438,7 @@ class ScreenAutoPlayer:
                     rec for rec in exact
                     if rec["depth"] == best_depth
                 ]
-                if not auto_side and pref is not None:
+                if pref is not None:
                     preferred_ties = [
                         rec for rec in tied
                         if rec["flipped"] == bool(pref)]
@@ -26148,9 +26472,7 @@ class ScreenAutoPlayer:
                 return {
                     "board":
                         chosen["board"].copy(stack=True),
-                    "flipped":
-                        bool(chosen["flipped"] if auto_side or pref is None
-                             else pref),
+                    "flipped": bool(chosen["flipped"]),
                     "last_move":
                         path[-1] if path else None,
                     "path":
@@ -26203,9 +26525,7 @@ class ScreenAutoPlayer:
                             "board":
                                 best["board"].copy(
                                     stack=True),
-                            "flipped":
-                                bool(best["flipped"] if auto_side or pref is None
-                                     else pref),
+                            "flipped": bool(best["flipped"]),
                             "last_move":
                                 path[-1]
                                 if path else None,
@@ -26292,13 +26612,15 @@ class ScreenAutoPlayer:
 
 
     def _startup_native_recovery(self, frame):
+        if getattr(self, "_move_review", None) is not None:
+            return False
         try:
             import os as _os
             _mode = str(_os.environ.get(
                 "CHESS_NATIVE_ADAPTER", "0")).strip().lower()
             if _mode not in ("1", "true", "yes", "on", "auto"):
                 return False
-            from native_adapter import NativeGameAdapter
+            from gui.screen.native_adapter import NativeGameAdapter
         except Exception:
             return False
         try:
@@ -26623,7 +26945,9 @@ class ScreenAutoPlayer:
         opening = self._opening_from_live_occupancy(frame) if hint_startup else None
         if opening is None and not hint_startup:
             try:
-                preferred = self._preferred_flipped_for_side()
+                screen_hint, _orientation_evidence = self._screen_orientation_hint(frame)
+                preferred = (screen_hint if screen_hint is not None
+                             else self._preferred_flipped_for_side())
                 if preferred is not None:
                     start = chess.Board()
                     maps = self._screen_occupancy_sets(frame) or {}
@@ -26664,14 +26988,7 @@ class ScreenAutoPlayer:
             self._bootstrap_last_block_reason = None
             self.board=opening["board"]
 
-            preferred = self._preferred_flipped_for_side()
             opening_flip = bool(opening["flipped"])
-            if self.side_mode != "auto" and preferred is not None and \
-                    opening_flip != bool(preferred):
-                self.log(
-                    f"[resume] opening orientation corrected "
-                    f"{opening_flip} -> {preferred} for side={self.side}")
-                opening_flip = bool(preferred)
             self.flipped=opening_flip
             self.sampler.flipped=bool(self.flipped)
 
@@ -26715,7 +27032,9 @@ class ScreenAutoPlayer:
             start = chess.Board()
             maps = self._screen_occupancy_sets(frame)
             best_start = None
-            preferred = self._preferred_flipped_for_side()
+            screen_hint, _orientation_evidence = self._screen_orientation_hint(frame)
+            preferred = (screen_hint if screen_hint is not None
+                         else self._preferred_flipped_for_side())
             for fl, (occupied, _energies, _thr) in maps.items():
                 diff, jac, count_delta = self._occupancy_board_score(start, occupied)
                 try:
@@ -26745,7 +27064,9 @@ class ScreenAutoPlayer:
                 except Exception:
                     _total, _home, _mid = -1, -1, 99
                 if _diff == 0 and _jac >= 0.999:
-                    preferred = self._preferred_flipped_for_side()
+                    screen_hint, _orientation_evidence = self._screen_orientation_hint(frame)
+                    preferred = (screen_hint if screen_hint is not None
+                                 else self._preferred_flipped_for_side())
                     self.flipped = bool(
                         preferred if preferred is not None else _fl)
                     self.sampler.flipped = bool(self.flipped)
@@ -26780,7 +27101,9 @@ class ScreenAutoPlayer:
 
 
                 if _total == 32 and _home == 32 and _mid == 0 and _diff == 0:
-                    preferred = self._preferred_flipped_for_side()
+                    screen_hint, _orientation_evidence = self._screen_orientation_hint(frame)
+                    preferred = (screen_hint if screen_hint is not None
+                                 else self._preferred_flipped_for_side())
                     self.flipped = bool(
                         preferred if preferred is not None else _fl)
                     self.sampler.flipped = bool(self.flipped)
@@ -26826,12 +27149,10 @@ class ScreenAutoPlayer:
 
         try:
             feats, energies, _ = self._visual_feats(frame)
-            ori = self._startpos_orientation(feats, energies)
+            ori = self._startpos_orientation(feats, energies, frame)
         except Exception:
             ori = None
         if ori is not None:
-            preferred = self._preferred_flipped_for_side()
-            ori = bool(preferred if preferred is not None else ori)
             self.flipped = bool(ori)
             self.sampler.flipped = bool(ori)
             self._reset_for_new_game("visual-startpos-fast")
@@ -26978,16 +27299,12 @@ class ScreenAutoPlayer:
 
         try:
             feats, energies, _ = self._visual_feats(frame)
-            ori = self._startpos_orientation(feats, energies)
+            ori = self._startpos_orientation(feats, energies, frame)
         except Exception:
             ori = None
         if ori is not None:
 
 
-            if self.side == "black":
-                ori = True
-            elif self.side == "white":
-                ori = False
             self.flipped = bool(ori)
             self.sampler.flipped = bool(ori)
             self._reset_for_new_game("visual-startpos")
@@ -27631,7 +27948,10 @@ class ScreenAutoPlayer:
         candidate = detector.find(
             frame, cancel_event=getattr(self, "stop_event", None))
         if candidate is None:
-            return None, "no-board-candidate"
+            details = dict(getattr(detector, "last_search_diag", {}) or {})
+            return None, ("no-board-candidate"
+                          f": candidates={details.get('candidates', '?')}"
+                          f" fallback={details.get('fallback', 'throttled')}")
         rejection = self._board_candidate_rejection()
         if rejection == "incomplete-checker-8x7":
             recovered = self._recover_shifted_board_candidate(frame, candidate)
@@ -27774,7 +28094,8 @@ class ScreenAutoPlayer:
                                 "в окно Discord, а не в игру.")
                         else:
                             self.log("[board] no unoccluded supported chessboard "
-                                     f"({_scan_reason}); continuing search")
+                                     f"({_scan_reason}); foreground={_foreground_process or 'unknown'}; "
+                                     "show the chess window and keep the entire board visible")
                     return False
                 self._detected_board_hwnd = int(_target_hwnd)
                 self._detected_board_rect = tuple(_target_rect)
@@ -27958,7 +28279,7 @@ class ScreenAutoPlayer:
             feats[key], energies[key], rels[key] = v, e, r
         return feats, energies, rels
 
-    def _startpos_orientation(self, feats, energies) -> bool | None:
+    def _startpos_orientation(self, feats, energies, frame=None) -> bool | None:
         occ = set()
         all_e = list(energies.values())
         if not all_e:
@@ -27969,7 +28290,9 @@ class ScreenAutoPlayer:
             if e >= thr:
                 occ.add(key)
 
-        preferred = self._preferred_flipped_for_side()
+        screen_hint, _orientation_evidence = self._screen_orientation_hint(frame)
+        preferred = (screen_hint if screen_hint is not None
+                     else self._preferred_flipped_for_side())
         order = ([bool(preferred), not bool(preferred)]
                  if preferred is not None else [False, True])
         for flipped in order:
@@ -28002,7 +28325,7 @@ class ScreenAutoPlayer:
         rec = self.recognizer
 
         if not rec.calibrated_startpos:
-            ori = self._startpos_orientation(feats_v, energies_v)
+            ori = self._startpos_orientation(feats_v, energies_v, frame_bgra)
             if ori is not None:
                 fmap = {ScreenSampler.visual_to_square(r, c, ori): v
                         for (r, c), v in feats_v.items()}
@@ -28063,7 +28386,8 @@ class ScreenAutoPlayer:
                      "saved_theme": recognizer_theme,
                      "observed_theme": current_theme,
                      "theme_medians": getattr(self, "_last_theme_dbg", None)},
-                    "hold position adoption and retry on fresh stable frames; do not recalibrate from this frame")
+                    "hold position adoption and retry on fresh stable frames; do not recalibrate from this frame",
+                    interval_s=15.0)
                 self._publish_vision_debug_snapshot(
                     frame_bgra, {}, bool(self.flipped), turn, None,
                     "recognizer-theme-mismatch")
@@ -29530,6 +29854,47 @@ class ScreenAutoPlayer:
         except Exception:
             return None
 
+    def _hint_piece_center_xy(self, square, frame=None):
+        fallback = self._hint_square_xy(square)
+        try:
+            box = self._square_capture_box(square)
+            if box is None:
+                return fallback
+            if frame is None:
+                frame = self._capture()
+            x1, y1, x2, y2 = map(int, box)
+            if min(x1, y1) < 0 or x2 > frame.shape[1] or y2 > frame.shape[0]:
+                return fallback
+            tile = frame[y1:y2, x1:x2, :3].astype(np.int16)
+            h, w = tile.shape[:2]
+            if min(h, w) < 20:
+                return fallback
+            d = max(2, int(min(h, w) * 0.10))
+            corners = np.concatenate([tile[:d, :d].reshape(-1, 3),
+                                      tile[:d, -d:].reshape(-1, 3),
+                                      tile[-d:, :d].reshape(-1, 3),
+                                      tile[-d:, -d:].reshape(-1, 3)])
+            background = np.median(corners, axis=0)
+            mask = (np.max(np.abs(tile - background), axis=2) > 48).astype(np.uint8)
+            margin = max(2, int(min(h, w) * 0.12))
+            mask[:margin] = mask[-margin:] = 0
+            mask[:, :margin] = mask[:, -margin:] = 0
+            count, _, stats, centers = cv2.connectedComponentsWithStats(mask, connectivity=8)
+            choices = []
+            for i in range(1, count):
+                x, y, ww, hh, area = stats[i]
+                cx, cy = centers[i]
+                if (area >= h * w * 0.015 and area < h * w * 0.65
+                        and abs(cx - w / 2) < w * 0.24
+                        and abs(cy - h / 2) < h * 0.24):
+                    choices.append((area, x + ww / 2, y + hh / 2))
+            if not choices:
+                return fallback
+            _, cx, cy = max(choices)
+            return self._capture_to_input_xy(x1 + cx, y1 + cy)
+        except Exception:
+            return fallback
+
     def _diag_error(self, subsystem: str, stage: str,
                     exc: BaseException | None = None,
                     detail: str = "", context: str = "") -> None:
@@ -29636,6 +30001,9 @@ class ScreenAutoPlayer:
 
             cause = clean(raw_cause, 220)
             context = clean(context, 720)
+            self._record_problem(f"{subsystem}:{stage}",
+                                 type(exc).__name__ if exc is not None else cause,
+                                 f"{cause}; {context}; action={action}", "error")
             if exc is not None and stage == "screen-refresh":
                 try:
                     import traceback
@@ -29753,7 +30121,8 @@ class ScreenAutoPlayer:
                     return False
             except Exception:
                 pass
-            ok = self._hint_publish(cand, _searched=False)
+            ok = self._hint_publish(
+                cand, _searched=False, _kind="opponent_prediction")
             if ok:
                 self.log(f"[hint] provisional {cand.uci()} "
                          f"reason={reason}; full search upgrades it")
@@ -29824,6 +30193,8 @@ class ScreenAutoPlayer:
     }
 
     def _native_adapter(self):
+        if getattr(self, "_move_review", None) is not None:
+            return None
         try:
             import os as _os
             _mode = str(_os.environ.get(
@@ -29839,7 +30210,7 @@ class ScreenAutoPlayer:
             ad = getattr(self, "_native_adapter_obj", None)
             if _mode in ("1", "true", "yes", "on"):
                 if ad is None:
-                    from native_adapter import NativeGameAdapter
+                    from gui.screen.native_adapter import NativeGameAdapter
                     url = str(_os.environ.get("CHESS_NATIVE_URL",
                                               "http://127.0.0.1:5000") or
                               "http://127.0.0.1:5000")
@@ -29860,7 +30231,7 @@ class ScreenAutoPlayer:
             except Exception:
                 pass
             try:
-                from native_adapter import NativeGameAdapter
+                from gui.screen.native_adapter import NativeGameAdapter
             except Exception:
                 return ad
             try:
@@ -30352,6 +30723,24 @@ class ScreenAutoPlayer:
             if position is None or position.is_game_over():
                 return None
             position_fen = position.fen()
+            snapshot = (ponder_snapshot if isinstance(ponder_snapshot, dict)
+                        else self._sf_ponder_snapshot())
+            if str(snapshot.get("root_fen") or "") == position_fen:
+                ranked = []
+                for uci, reply in dict(snapshot.get("replies") or {}).items():
+                    try:
+                        move = chess.Move.from_uci(str(uci))
+                        score = reply.get("score_cp")
+                        depth = int(reply.get("depth", 0) or 0)
+                        if move in position.legal_moves and score is not None and depth > 0:
+                            rank = int(reply.get("multipv_rank", 0) or 0)
+                            ranked.append(((0, rank) if rank > 0 else (1, int(score)),
+                                           -depth, move.uci(), move, int(score)))
+                    except (ValueError, TypeError, AttributeError):
+                        continue
+                if ranked:
+                    _, neg_depth, _, move, score = min(ranked)
+                    return move, "stockfish-ponder", -neg_depth, score
             expected_root = str(getattr(
                 self, "_sf_expected_opponent_root_fen", "") or "")
             expected_uci = str(getattr(
@@ -30371,8 +30760,6 @@ class ScreenAutoPlayer:
                             return expected, "stockfish-line", depth, None
                 except Exception:
                     pass
-            snapshot = (ponder_snapshot if isinstance(ponder_snapshot, dict)
-                        else self._sf_ponder_snapshot())
             if str(snapshot.get("root_fen") or "") == position_fen:
                 candidate = str(snapshot.get("best_reply") or "")
                 try:
@@ -30444,10 +30831,27 @@ class ScreenAutoPlayer:
                         or current_revision != revision):
                     return False
                 now = time.monotonic()
+                if path.exists():
+                    try:
+                        current = json.loads(path.read_text(encoding="utf-8"))
+                        if (current.get("kind") == "opponent_prediction"
+                                and current.get("uci")
+                                and current.get("game_id") == game_id
+                                and current.get("revision") == revision
+                                and current.get("fen") == fen):
+                            return True
+                    except (OSError, ValueError):
+                        pass
                 if (signature == getattr(self, "_hint_forecast_signature", None)
                         and path.exists()):
                     try:
                         existing = json.loads(path.read_text(encoding="utf-8"))
+                        if (existing.get("kind") == "opponent_prediction"
+                                and existing.get("uci")
+                                and existing.get("game_id") == game_id
+                                and existing.get("revision") == revision
+                                and existing.get("fen") == fen):
+                            return True
                         if (existing.get("kind") == "opponent_prediction"
                                 and existing.get("prediction_status") == str(status)
                                 and existing.get("game_id") == game_id
@@ -30561,7 +30965,10 @@ class ScreenAutoPlayer:
                     expected_forecast = None
             live_forecast = self._hint_opponent_forecast(
                 position, ponder_snapshot)
-            if expected_forecast is None:
+            if (live_forecast is not None
+                    and live_forecast[1] == "stockfish-ponder"):
+                forecast = live_forecast
+            elif expected_forecast is None:
                 forecast = live_forecast
             elif live_forecast is None:
                 forecast = expected_forecast
@@ -30601,11 +31008,14 @@ class ScreenAutoPlayer:
                             "san": position.san(candidate),
                             "score_cp": reply.get("score_cp"),
                             "depth": int(reply.get("depth", 0) or 0),
+                            "multipv_rank": int(reply.get("multipv_rank", 0) or 0),
                             "source": "stockfish-ponder",
                         })
                     except Exception:
                         continue
             alternative_rows.sort(key=lambda row: (
+                not bool(row.get("multipv_rank")),
+                int(row.get("multipv_rank") or 0),
                 row.get("score_cp") is None,
                 int(row.get("score_cp") or 0),
                 -int(row.get("depth") or 0),
@@ -30619,11 +31029,15 @@ class ScreenAutoPlayer:
                         if not depth:
                             depth = row.get("depth")
                         break
-            p1 = self._hint_square_xy(move.from_square)
+            p1 = self._hint_piece_center_xy(move.from_square)
             p2 = self._hint_square_xy(move.to_square)
             if p1 is None or p2 is None:
-                self._diag_error("hint", "opponent-prediction-coordinates",
-                                 detail=f"move={move.uci()} geometry unavailable")
+                self._hint_retire_arrow()
+                if not getattr(self, "_prediction_geometry_missing", False):
+                    self._diag_error("hint", "opponent-prediction-coordinates",
+                                     detail=f"move={move.uci()} geometry unavailable")
+                    self._prediction_geometry_missing = True
+                return False
             try:
                 width = min(10.0, max(5.0, float(self.geom.square) / 14.0))
             except Exception:
@@ -30639,6 +31053,10 @@ class ScreenAutoPlayer:
                              if box else None)
             except Exception:
                 board_box = None
+            if board_box is None:
+                self._hint_retire_arrow()
+                return False
+            self._prediction_geometry_missing = False
             try:
                 san = position.san(move)
             except Exception:
@@ -30659,6 +31077,7 @@ class ScreenAutoPlayer:
                 "depth": int(depth or 0),
                 "source": source,
                 "prediction_source": source,
+                "piece_center": True,
                 "prediction_san": san,
                 "prediction_provisional": source in (
                     "static-eval", "legal-fallback",
@@ -30754,6 +31173,11 @@ class ScreenAutoPlayer:
             return False
 
     def _hint_move_screen_verified(self, position, move, frame=None, confirm=False):
+        if position is None or move is None or move not in position.legal_moves:
+            return False
+        target = position.piece_at(move.to_square)
+        if target is not None and target.color == position.turn and not position.is_castling(move):
+            return False
         if (_board_window_in_background(self)
                 or getattr(self, "_board_window_paused", False)
                 or getattr(self, "_turn_uncertain", False)
@@ -30789,7 +31213,7 @@ class ScreenAutoPlayer:
                 return False
             if not self._hint_move_screen_verified(position, move):
                 return False
-            start = self._hint_square_xy(move.from_square)
+            start = self._hint_piece_center_xy(move.from_square)
             target = self._hint_square_xy(move.to_square)
             if start is None or target is None:
                 return False
@@ -30826,6 +31250,7 @@ class ScreenAutoPlayer:
                 "score_cp": score_cp,
                 "depth": depth,
                 "source": "engine-preview",
+                "piece_center": True,
                 "provisional": True,
                 "search_elapsed_ms": round(float(elapsed_ms), 1),
                 "fen": position.fen(),
@@ -30858,7 +31283,7 @@ class ScreenAutoPlayer:
             self._diag_error("hint", "search-preview", exc)
             return False
 
-    def _hint_publish(self, move, _searched=True, frame=None) -> bool:
+    def _hint_publish(self, move, _searched=True, frame=None, _kind=None) -> bool:
         try:
             if _board_window_in_background(self):
                 return False
@@ -30878,7 +31303,7 @@ class ScreenAutoPlayer:
                     position, move, frame=frame, confirm=True):
                 self._hint_retire_arrow()
                 return False
-            p1 = self._hint_square_xy(move.from_square)
+            p1 = self._hint_piece_center_xy(move.from_square, frame)
             p2 = self._hint_square_xy(move.to_square)
             if p1 is None or p2 is None:
                 return False
@@ -30939,12 +31364,14 @@ class ScreenAutoPlayer:
             except Exception:
                 _board_box = None
             payload = {
+                **({"kind": str(_kind)} if _kind else {}),
                 "uci": move.uci(),
                 "from": [round(float(p1[0]), 1), round(float(p1[1]), 1)],
                 "to": [round(float(p2[0]), 1), round(float(p2[1]), 1)],
                 "score_cp": score_cp,
                 "depth": depth,
                 "source": src,
+                "piece_center": True,
                 "provisional": not bool(_searched),
                 "fen": position.fen(),
                 "ts": time.time(),
@@ -30969,6 +31396,10 @@ class ScreenAutoPlayer:
             tmp = path.with_name(path.name + ".tmp")
             tmp.write_text(json.dumps(payload), encoding="utf-8")
             self._atomic_replace(tmp, path)
+            self._last_hint_for_position = {
+                "fen": position.fen(), "uci": move.uci(),
+                "score_cp": score_cp, "depth": depth, "source": src
+            }
             self._hint_forecast_signature = None
             try:
                 reply_status = (
@@ -32138,12 +32569,10 @@ class ScreenAutoPlayer:
             try:
                 _armed = float((pend or {}).get("armed_at", 0.0) or 0.0)
                 if _armed > 0.0:
-                    self.latency["hint_detect_ms"] = round(
-                        (time.monotonic() - _armed) * 1000.0, 1)
+                    self._set_latency("hint_detect_ms", (time.monotonic() - _armed) * 1000.0)
                 _vis = float((pend or {}).get("visible_at", 0.0) or 0.0)
                 if _vis > 0.0:
-                    self.latency["hint_detection_ms"] = round(
-                        (time.monotonic() - _vis) * 1000.0, 1)
+                    self._set_latency("hint_detection_ms", (time.monotonic() - _vis) * 1000.0)
             except Exception:
                 pass
             return "moved"
@@ -32740,32 +33169,6 @@ class ScreenAutoPlayer:
                                      "Требуется синхронизация.")
                         except Exception:
                             pass
-                        try:
-                            self._hint_retire_arrow()
-                        except Exception:
-                            pass
-                        try:
-                            _hs = self._hint_session()
-                            _hs["arrow"] = False
-                            _hs["status"] = "UNCERTAIN"
-                            self._hint_write_status("UNCERTAIN", pend.get("uci"), pend.get("fen"))
-                            self._hint_transition("RECOVERING", "stale arrow retired, still observing")
-                        except Exception:
-                            pass
-                    if _stuck_age > 25.0:
-                        try:
-                            self._hint_retire_arrow()
-                        except Exception:
-                            pass
-                        try:
-                            self._hint_pending = None
-                        except Exception:
-                            pass
-                        try:
-                            self.log("Подсказка устарела и снята; жду стабильную позицию для новой подсказки.")
-                        except Exception:
-                            pass
-                        return "waiting"
             except Exception:
                 _stuck_escalate = False
                 _stuck_age = 0.0
@@ -34530,7 +34933,7 @@ class ScreenAutoPlayer:
 
             def _push():
                 try:
-                    from inner_elo import update_live
+                    from analysis.inner_elo import update_live
                     try:
                         extra = {}
                         m2 = getattr(self, "_elo_live_moves", None) or {}
@@ -34620,8 +35023,99 @@ class ScreenAutoPlayer:
         except Exception:
             return "game:unknown"
 
+    def _schedule_screen_player_labels(self, game_id):
+        if getattr(self, "_screen_labels_game", None) != str(game_id):
+            self._screen_labels_game = str(game_id)
+            self._screen_player_labels = {}
+            self._screen_labels_retry_at = 0.0
+        if (getattr(self, "_screen_player_labels", None)
+                or time.monotonic() < getattr(self, "_screen_labels_retry_at", 0.0)):
+            return
+        worker = getattr(self, "_screen_labels_worker", None)
+        if worker is not None and worker.is_alive():
+            return
+        self._screen_labels_retry_at = time.monotonic() + 30.0
+        side = str(getattr(self, "side", "") or "")
+        geom = getattr(self, "geom", None)
+        if side not in ("white", "black") or geom is None:
+            return
+        flipped = bool(getattr(self, "flipped", False))
+
+        def read_labels():
+            try:
+                import importlib.util
+                if importlib.util.find_spec("easyocr") is None:
+                    return
+                frame = self._capture()
+                left = max(0, int(geom.left))
+                top = max(0, int(geom.top))
+                size = int(geom.size)
+                if size < 80 or top >= frame.shape[0] or left >= frame.shape[1]:
+                    return
+                reader = getattr(self, "_easyocr_reader", None)
+                if reader is None:
+                    import easyocr
+                    from pathlib import Path
+                    model = Path.home() / ".EasyOCR" / "model" / "cyrillic_g2.pth"
+                    reader = easyocr.Reader(["ru", "en"] if model.exists() else ["en"],
+                                            gpu=False, verbose=False, quantize=False,
+                                            download_enabled=False)
+                    self._easyocr_reader = reader
+                from gui.screen.player_labels import parse_player_strip, parse_player_labels, read_ocr
+                height, width = frame.shape[:2]
+                band = max(45, min(110, size // 9))
+                labels = {}
+                for row, y1, y2 in (("top", max(0, top-band), top),
+                                    ("bottom", min(height, top+size), min(height, top+size+band))):
+                    strip = frame[y1:y2, left:min(width, left+size)]
+                    if strip.size:
+                        value = parse_player_strip(read_ocr(reader, strip, detail=1, paragraph=False))
+                        if value:
+                            labels[row] = value
+                x = int(geom.left + geom.size + 8)
+                right = min(width, x + int(size * 0.9))
+                bottom = min(height, top + size)
+                if not labels and x < right and top < bottom:
+                    crop = frame[top:bottom, x:right]
+                    labels = parse_player_labels(
+                        read_ocr(reader, crop, detail=1, paragraph=False), crop.shape[0])
+                opponent_row = ("top" if (side == "black") == flipped else "bottom")
+                if opponent_row not in labels:
+                    self.log("[elo-screen] player labels not verified")
+                    return
+                opponent = labels[opponent_row]
+                if str(getattr(self, "_screen_labels_game", "")) != str(game_id):
+                    return
+                self._screen_player_labels = {"opponent": opponent, "players": labels}
+                library_game = getattr(self, "_library_game", None)
+                if isinstance(library_game, dict):
+                    library_game["opponent"] = dict(opponent)
+                    library_game["players"] = labels
+                    self._library_save_current(compact=True)
+                directory = self._runtime_data_dir()
+                directory.mkdir(parents=True, exist_ok=True)
+                target = directory / "player_labels.json"
+                tmp = target.with_suffix(".tmp")
+                tmp.write_text(json.dumps({"game_id": str(game_id), "pid": os.getpid(), "opponent": opponent},
+                                          ensure_ascii=False), encoding="utf-8")
+                self._atomic_replace(tmp, target)
+                self.log(f"[elo-screen] opponent={opponent['name'] or 'unknown'} "
+                         f"rating={opponent['rating']}"
+                         f"{'?' if opponent['provisional'] else ''} "
+                         f"confidence={opponent['confidence']:.2f}")
+            except Exception as exc:
+                self.log(f"[elo-screen] unavailable: {type(exc).__name__}: {exc}")
+
+        self._screen_labels_worker = threading.Thread(
+            target=read_labels, daemon=True, name="screen-player-labels")
+        self._screen_labels_worker.start()
+
     def _elo_record_confirmed(self, game_id, revision, ply, fen_before,
                                 move_uci, actor, phase="middlegame"):
+        try:
+            self._schedule_screen_player_labels(game_id)
+        except Exception:
+            pass
         try:
             key = (str(game_id or ""), int(ply or 0),
                    str(move_uci or ""), str(actor or ""))
@@ -34697,7 +35191,7 @@ class ScreenAutoPlayer:
 
     def _elo_analyze_task(self, task):
         try:
-            from inner_elo import move_quality as _move_quality
+            from analysis.inner_elo import move_quality as _move_quality
         except Exception:
             return None
         try:
@@ -35014,7 +35508,7 @@ class ScreenAutoPlayer:
     def _opponent_game_signals(self) -> dict:
 
         try:
-            from inner_elo import aggregate_game_signals
+            from analysis.inner_elo import aggregate_game_signals
         except Exception:
             return {}
         try:
@@ -36044,7 +36538,7 @@ class ScreenAutoPlayer:
         if self._observer is not None:
             return self._observer
         try:
-            from screen_observer import ContinuousBoardObserver
+            from gui.screen.screen_observer import ContinuousBoardObserver
         except Exception as exc:
             self.log(f"[observer] unavailable: {exc}")
             return None
@@ -36740,6 +37234,37 @@ class ScreenAutoPlayer:
                                     seeded.add(_u)
             except Exception:
                 pass
+            ranked = {}
+            if hint_mode and _ready_for_background_search():
+                try:
+                    lines = self._sf_bg_analyse(
+                        snap, chess_engine.Limit(time=0.65, depth=18),
+                        multipv=min(5, len(legal)), info=chess_engine.INFO_ALL,
+                        game=token if token is not None else self._sf_game_token)
+                    for line in lines:
+                        pv = list(line.get("pv") or [])
+                        score = line.get("score")
+                        if not pv or pv[0] not in snap.legal_moves or score is None:
+                            continue
+                        ours = score.pov(not snap.turn).score(mate_score=100000)
+                        depth = int(line.get("depth", 0) or 0)
+                        if ours is not None and depth > 0:
+                            rank = int(line.get("multipv", 0) or 0)
+                            ranked[pv[0].uci()] = {"score_cp": int(ours), "depth": depth,
+                                                   "multipv_rank": rank}
+                    if ranked:
+                        with self._sf_ponder["lock"]:
+                            if not _gen_ok():
+                                return
+                            self._sf_ponder["replies"] = dict(ranked)
+                            self._sf_ponder["best_reply"] = min(
+                                ranked, key=lambda u: (ranked[u]["multipv_rank"] or 999,
+                                                       ranked[u]["score_cp"]))
+                        cand = list(ranked)
+                        seeded = set(cand)
+                        self._hint_publish_opponent_prediction(snap)
+                except Exception as exc:
+                    self._diag_error("ponder", "multipv-fallback", exc)
             for u in cand:
                 if not _ready_for_background_search():
                     return
@@ -36785,6 +37310,10 @@ class ScreenAutoPlayer:
                     if not self._sf_ponder_active():
                         return
                     continue
+            if hint_mode and ranked:
+                best_reply = min(ranked, key=lambda u: (
+                    ranked[u]["multipv_rank"] or 999, ranked[u]["score_cp"]))
+                best_ours = ranked[best_reply]["score_cp"]
             with self._sf_ponder["lock"]:
                 self._sf_ponder["best_reply"] = best_reply
             if bool(getattr(self, "hint_mode", False)):
@@ -36804,18 +37333,19 @@ class ScreenAutoPlayer:
                 if exp_root != snap.fen():
                     exp_uci = ""
                 em = chess.Move.from_uci(exp_uci) if exp_uci else None
-                if em is not None and em in snap.legal_moves:
+                if em is not None and em in snap.legal_moves and not hint_mode:
                     targets.append(exp_uci)
             except Exception:
                 pass
             try:
                 with self._sf_ponder["lock"]:
                     rep = dict(self._sf_ponder.get("replies") or {})
-                danger = sorted(
-                    ((r.get("score_cp", 10 ** 9)
-                      if r.get("score_cp") is not None else 10 ** 9, u)
-                     for u, r in rep.items()))
-                for _, u in danger:
+                danger = sorted(rep, key=lambda u: (
+                    not bool(rep[u].get("multipv_rank")),
+                    int(rep[u].get("multipv_rank") or 0),
+                    rep[u].get("score_cp") is None,
+                    int(rep[u].get("score_cp") or 0)))
+                for u in danger:
                     if u not in targets:
                         targets.append(u)
 
@@ -37002,7 +37532,7 @@ class ScreenAutoPlayer:
             "master": lib / "games.json",
             "data_js": lib / "games_data.js",
             "viewer": (None if getattr(self, "hint_mode", False) else
-                       root / "game_library.html"),
+                       root / "gui" / "game_library.html"),
             "read_masters": tuple(read_masters),
         }
 
@@ -37301,7 +37831,8 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
             fen_before = str(
                 extra.get("fen_before") or
                 (game.get("positions") or [self.board.fen()])[-1])
-            rec = self._build_ply_rec(move, fen_before, self.board.fen(), extra)
+            fen_after = str(extra.get("fen_after") or self.board.fen())
+            rec = self._build_ply_rec(move, fen_before, fen_after, extra)
             if rec is None:
                 return
             self._library_append_ply(rec)
@@ -37477,6 +38008,19 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
 
 
     def _match_ply(self, move, extra: dict | None = None):
+        extra = dict(extra or {})
+        if bool(getattr(self, "hint_mode", False)):
+            suggested = getattr(self, "_last_hint_for_position", None)
+            if isinstance(suggested, dict) and str(
+                    suggested.get("fen") or "") == str(extra.get("fen_before") or ""):
+                current_side = "white" if chess.Board(extra["fen_before"]).turn else "black"
+                if current_side == str(getattr(self, "side", "") or ""):
+                    extra["hint_uci"] = str(suggested.get("uci") or "")
+                    extra["hint_score_cp"] = suggested.get("score_cp")
+                    extra["hint_depth"] = suggested.get("depth")
+                    extra["hint_source"] = suggested.get("source")
+                    extra["hint_followed"] = str(suggested.get("uci") or "") == move.uci()
+                self._last_hint_for_position = None
         self._library_record_ply(move, extra)
         try:
             self._schedule_resume_checkpoint(
@@ -37502,7 +38046,7 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                        side="white" if n % 2 == 1 else "black",
                        uci=move.uci(), san=san,
                        fen_before=_before,
-                       fen_after=self.board.fen(),
+                       fen_after=str((extra or {}).get("fen_after") or self.board.fen()),
                        think_ms=(extra or {}).get("think_ms"),
                        confidence=(extra or {}).get("confidence"),
                        draw_risk=(extra or {}).get("draw_risk"),
@@ -37617,6 +38161,8 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
             return False
 
     def _ensure_control_window(self, board_rect=None, force=False):
+        if getattr(self, "_move_review", None) is not None:
+            return {}
         try:
             manager = getattr(self, "_control_window", None)
             if manager is None:
@@ -39104,6 +39650,13 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
             if (_board_window_in_background(self) or mv is None
                     or mv not in self.board.legal_moves):
                 return None
+            proof = dict(proof or {})
+            raw_confidence = proof.get("confidence", 0.0)
+            try:
+                proof["confidence"] = float(raw_confidence or 0.0)
+            except (TypeError, ValueError):
+                proof["confidence"] = {"strong": 0.90, "good": 0.75,
+                                       "relaxed": 0.60}.get(str(raw_confidence).lower(), 0.0)
             if getattr(self, "_turn_uncertain", False):
                 observed_side, side_evidence = self._square_luminance_side_evidence(
                     frame, mv.to_square)
@@ -39227,7 +39780,9 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                             screen_rank_ev.get(
                                 "best", {}) or {})
                         actually_better = bool(
-                            rank_improvement >= 0.75 and (
+                            rank_improvement >= 0.75 and
+                            int(rank_best.get("count_delta", 99)) <=
+                            int(rank_before.get("count_delta", 99)) and (
                                 int(rank_best.get("diff", 99)) <
                                 int(rank_before.get("diff", 99)) or
                                 float(rank_best.get("jaccard", 0.0)) >=
@@ -39282,9 +39837,7 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                         bd <= 1 and bc <= 1 and bj >= 0.95
                     )
                     materially_better = bool(
-                        bd + 1 <= cd or
-                        bj >= cj + 0.025 or
-                        (bd == 0 and cd >= 2)
+                        bc <= cc and (bd + 1 <= cd or bj >= cj + 0.025)
                     )
 
                     if (screen_rank_move != mv and best_is_live_exact and
@@ -39300,6 +39853,38 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                 self.log(
                     f"[screen-truth] occupancy arbitration skipped: "
                     f"{type(exc).__name__}: {exc}")
+
+            exact_move, exact_evidence = self._unique_occupancy_legal_move(frame)
+            if exact_move is not None and exact_move != mv:
+                key = (self.board.fen(), exact_move.uci())
+                previous = getattr(self, "_opponent_exact_vote", None)
+                if previous is None or previous[0] != key:
+                    self._opponent_exact_vote = (key, frame, 1)
+                    return None
+                if previous[1] is not frame:
+                    self._opponent_exact_vote = (key, frame, previous[2] + 1)
+                if self._opponent_exact_vote[2] < 2:
+                    return None
+                self.log(f"[screen-truth] EXACT OCCUPANCY {mv.uci()} -> "
+                         f"{exact_move.uci()} evidence={exact_evidence}")
+                mv = exact_move
+                source_name = "UNIQUE EXACT OCCUPANCY"
+                screen_rank_move = exact_move
+                screen_rank_proven = True
+            self._opponent_exact_vote = None
+
+            visual_ok, visual_reason = self._opponent_move_visual_guard(
+                mv, frame, proof=proof, direct=highlight_direct)
+            if not visual_ok:
+                self._record_problem("opponent-visual", visual_reason,
+                                     f"move={mv.uci()}; source={source_name}")
+                now = time.monotonic()
+                key = (self.board.fen(), mv.uci(), visual_reason)
+                last = getattr(self, "_opponent_visual_reject", None)
+                if last is None or last[0] != key or now - last[1] >= 2.0:
+                    self.log(f"[opponent-watch] REJECT {mv.uci()} reason={visual_reason}")
+                    self._opponent_visual_reject = (key, now)
+                return None
 
             pr_now = dict(getattr(self, "_last_piece_rank", {}) or {})
             rr_now = dict(getattr(self, "_last_raw_rank", {}) or {})
@@ -39390,6 +39975,8 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                         cur_occ = self._best_occupancy_score(after_board, frame) or {}
                         if (
                             int(alt_occ.get("diff", 99)) <= 1 and
+                            int(alt_occ.get("count_delta", 99)) <=
+                            int(cur_occ.get("count_delta", 99)) and
                             float(alt_occ.get("jaccard", 0.0)) >= 0.95 and
                             (
                                 int(cur_occ.get("diff", 99)) >= int(alt_occ.get("diff", 99)) + 2 or
@@ -39398,10 +39985,17 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                             ) and
                             screen_rank_move != mv
                         ):
-                            self.log(
-                                f"[screen-truth] REJECT {mv.uci()}: another legal "
-                                f"transition {screen_rank_move.uci()} matches live "
-                                f"occupancy better current={cur_occ} alt={alt_occ}")
+                            now = time.monotonic()
+                            key = (self.board.fen(), mv.uci(), screen_rank_move.uci())
+                            self._record_problem("screen-occupancy", "alternative-matches-better",
+                                                 f"candidate={mv.uci()}; alternative={screen_rank_move.uci()}; current={cur_occ}; alternative_score={alt_occ}")
+                            last = getattr(self, "_occupancy_reject_log", None)
+                            if last is None or last[0] != key or now - last[1] >= 2.0:
+                                self.log(
+                                    f"[screen-truth] REJECT {mv.uci()}: another legal "
+                                    f"transition {screen_rank_move.uci()} matches live "
+                                    f"occupancy better current={cur_occ} alt={alt_occ}")
+                                self._occupancy_reject_log = (key, now)
                             return None
                     except Exception:
                         pass
@@ -39419,6 +40013,8 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                 max(0.0, (now_accept - first_visual_change_at) * 1000.0)
                 if first_visual_change_at is not None else 0.0
             )
+            if reaction_ms > 0:
+                self._set_latency("opponent_reaction_ms", reaction_ms)
             self.log(f"[opponent-watch] MOVE CONFIRMED {mv.uci()} by {source_name} "
                      f"after={elapsed_ms:.0f}ms reaction={reaction_ms:.0f}ms{extra}")
             self.log(f"[move-time] opponent {mv.uci()}: "
@@ -40046,6 +40642,13 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                 _early_occ, _early_changed = {}, False
 
             if _early_changed:
+
+                _exact_move, _exact_proof = self._confirm_exact_opponent_occupancy(stable_frame)
+                if _exact_move is not None:
+                    _accepted = _accept(_exact_move, "EXACT LIVE OCCUPANCY",
+                                        stable_frame, stable_roi, proof=_exact_proof)
+                    if _accepted is not None:
+                        return _accepted
 
                 try:
                     _emv, _eev = self._rank_or_successor(
@@ -41649,6 +42252,22 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                 bg = getattr(self, "stockfish_bg", None)
             return bg.play(*args, **kwargs)
 
+    def _sf_bg_analyse(self, position, limit, **kwargs):
+        safe, reason = material_verdict(position)
+        if not safe:
+            raise ValueError(f"Stockfish position rejected: {reason}")
+        lock = getattr(self, "_sf_bg_lock", None)
+        if lock is None:
+            self._sf_bg_lock = threading.RLock()
+            lock = self._sf_bg_lock
+        with lock:
+            bg = getattr(self, "stockfish_bg", None)
+            if bg is None:
+                if not self._init_stockfish_bg():
+                    raise RuntimeError("stockfish-bg-unavailable")
+                bg = getattr(self, "stockfish_bg", None)
+            return bg.analyse(position, limit, **kwargs)
+
     def _sf_ponder_snapshot(self) -> dict:
         """Non-blocking ponder cache snapshot (§5).
 
@@ -42604,20 +43223,63 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
         return False
 
     def _repair_missed_castling(self, tracked, observed, first_frame):
-        if len(tracked.move_stack) < 2 or observed.turn != tracked.turn:
+        if not tracked.move_stack or observed.turn != tracked.turn:
             return False
-        repaired = tracked.copy(stack=True)
-        reply = repaired.pop()
-        rook_move = repaired.pop()
-        castle = self._castling_alternative(repaired, rook_move)
-        if castle is None:
+        repaired = None
+        for reply_count in (0, 1):
+            if len(tracked.move_stack) <= reply_count:
+                continue
+            candidate = tracked.copy(stack=True)
+            replies = [candidate.pop() for _ in range(reply_count)]
+            rook_move = candidate.pop()
+            castle = self._castling_alternative(candidate, rook_move)
+            if castle is None:
+                continue
+            candidate.push(castle)
+            for reply in reversed(replies):
+                if reply not in candidate.legal_moves:
+                    break
+                candidate.push(reply)
+            else:
+                if candidate.board_fen() == observed.board_fen():
+                    repaired = candidate
+                    break
+        if repaired is None:
             return False
-        repaired.push(castle)
-        if reply not in repaired.legal_moves:
+        if not self._confirm_history_repair(tracked, repaired, first_frame, "castling-history-repair"):
             return False
-        repaired.push(reply)
-        if repaired.board_fen() != observed.board_fen():
+        self.log(f"[screen-first] corrected {rook_move.uci()} to castling {castle.uci()} "
+                 f"with {len(replies)} confirmed replies")
+        return True
+
+    def _repair_recent_opponent_move(self, tracked, observed, first_frame):
+        if not tracked.move_stack or observed.turn != tracked.turn:
             return False
+        side = getattr(self, "side", None)
+        if side not in ("white", "black"):
+            return False
+        own_color = side == "white"
+        base = tracked.copy(stack=True)
+        previous = base.pop()
+        if base.turn == own_color:
+            return False
+        matches = []
+        for move in base.legal_moves:
+            trial = base.copy(stack=True)
+            trial.push(move)
+            if trial.board_fen() == observed.board_fen():
+                matches.append(trial)
+                if len(matches) > 1:
+                    return False
+        if len(matches) != 1 or matches[0].peek() == previous:
+            return False
+        repaired = matches[0]
+        if not self._confirm_history_repair(tracked, repaired, first_frame, "opponent-history-repair"):
+            return False
+        self.log(f"[screen-first] corrected opponent {previous.uci()} -> {repaired.peek().uci()}")
+        return True
+
+    def _confirm_history_repair(self, tracked, repaired, first_frame, reason):
         if self.stop_event.is_set() or _board_window_in_background(self):
             return False
         frame = self._capture()
@@ -42632,15 +43294,15 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                 or self.stop_event.is_set() or _board_window_in_background(self)):
             return False
         self.board = repaired
-        self._last_move_uci = reply.uci()
+        self._last_move_uci = repaired.peek().uci()
         self._tracker_confirm_board(
-            repaired, {"source": "castling-history-repair", "confidence": 0.95,
-                       "move_uci": reply.uci()})
+            repaired, {"source": reason, "confidence": 0.95,
+                       "move_uci": self._last_move_uci})
         observer = getattr(self, "_observer", None)
         if observer is not None:
             observer.confirm(repaired.fen())
         self._screen_state_verified = True
-        self._screen_state_proof = "fresh-castling-history-repair"
+        self._screen_state_proof = f"fresh-{reason}"
         self._force_fresh_search = True
         self._resume_source = "fresh-live-screen"
         self._live_screen_fail_streak = 0
@@ -42648,11 +43310,9 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
         self._last_live_screen_at = time.monotonic()
         self._live_screen_last_ok_at = self._last_live_screen_at
         self._last_live_piece_fen = repaired.board_fen()
-        self._hard_reset_coordinator("castling-history-repair")
-        self._consistency_note("castling-history-repair")
-        self._schedule_resume_checkpoint("castling-history-repair")
-        self.log(f"[screen-first] corrected {rook_move.uci()} to castling {castle.uci()} "
-                 f"with confirmed reply {reply.uci()}")
+        self._hard_reset_coordinator(reason)
+        self._consistency_note(reason)
+        self._schedule_resume_checkpoint(reason)
         return True
 
     def _fresh_board_from_screen(self) -> bool:
@@ -43094,7 +43754,9 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
             reconciled, reconciliation = reconcile_reconstruction(
                 old, candidate, turn_is_hint=True)
             if reconciled is None:
-                if (getattr(self, "hint_mode", False)
+                if self._repair_recent_opponent_move(old, candidate, frame):
+                    return True
+                if ((getattr(self, "hint_mode", False) or getattr(self, "_move_review", None) is not None)
                         and self._repair_missed_castling(old, candidate, frame)):
                     return True
                 self._screen_state_verified = False
@@ -43148,7 +43810,8 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                             plausible_recent_correction = False
 
                     identity_only = occupancy_delta == 0 and len(square_diffs) > 0
-                    plausible_legal_transition = False
+                    plausible_legal_transition = reconciliation.startswith(
+                        ("legal-transition:", "legal-catchup:"))
                     if not plausible_recent_correction:
                         try:
                             plausible_legal_transition = bool(
@@ -43269,23 +43932,45 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
             changed = fresh.board_fen() != old.board_fen()
             self.board = fresh
             if changed:
-                move_uci = reconciliation.split(":", 1)[1]
-                move = chess.Move.from_uci(move_uci)
-                self._last_move_uci = move_uci
+                transition_text = reconciliation.split(":", 1)[1]
+                move_udis = transition_text.split(",")
+                if reconciliation.startswith("legal-catchup:") and len(move_udis) != 2:
+                    self._screen_state_verified = False
+                    self._screen_state_proof = "fresh-screen-catchup-invalid"
+                    return False
+                self._last_move_uci = move_udis[-1]
                 self._trusted_legal_lineage = True
                 self._trusted_legal_lineage_reason = reconciliation
+                history_board = old.copy(stack=True)
+                for move_uci in move_udis:
+                    move = chess.Move.from_uci(move_uci)
+                    if move not in history_board.legal_moves:
+                        self._screen_state_verified = False
+                        self._screen_state_proof = "fresh-screen-catchup-invalid"
+                        return False
+                    fen_before = history_board.fen()
+                    history_board.push(move)
+                    try:
+                        self._match_ply(move, {
+                            "fen_before": fen_before,
+                            "fen_after": history_board.fen(),
+                        })
+                    except Exception as exc:
+                        self._diag_error("screen-first", "record-transition", exc)
+                    self.move_count = int(getattr(self, "move_count", 0) or 0) + 1
                 self._tracker_confirm_board(
                     self.board, {"source": "fresh-screen-legal-transition",
-                                 "confidence": 0.95, "move_uci": move_uci})
+                                 "confidence": 0.95, "move_uci": move_udis[-1]})
                 observer = getattr(self, "_observer", None)
                 if observer is not None:
                     observer.confirm(self.board.fen())
-                self.move_count = int(getattr(self, "move_count", 0) or 0) + 1
                 try:
-                    self._match_ply(move, {"fen_before": old.fen()})
                     self._publish_status()
                 except Exception as exc:
-                    self._diag_error("screen-first", "record-transition", exc)
+                    self._diag_error("screen-first", "publish-transition", exc)
+                if reconciliation.startswith("legal-catchup:"):
+                    self.log(f"[screen-first] legal catch-up accepted plies={len(move_udis)} "
+                             f"moves={move_udis}; history preserved")
             self._screen_state_verified = True
             self._screen_state_proof = proof or "fresh-live-screen"
             self._resume_source = "fresh-live-screen"
@@ -44907,7 +45592,7 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                     else:
                         import easyocr
                         reader = easyocr.Reader(
-                            ["en"], gpu=False, verbose=False,
+                            ["en"], gpu=False, verbose=False, quantize=False,
                             download_enabled=False)
                         self._easyocr_reader = reader
                 except Exception:
@@ -44916,7 +45601,8 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
             if reader is not None:
                 for image in ocr_images:
                     try:
-                        out = reader.readtext(
+                        from gui.screen.player_labels import read_ocr
+                        out = read_ocr(reader,
                             image, detail=1, paragraph=False,
                             allowlist="0123456789:.")
                         texts = [str(t[1]) for t in (out or [])
@@ -45575,8 +46261,7 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                 pass
             try:
                 if _pl0:
-                    self.latency["ponder_lookup_ms"] = round(
-                        (time.perf_counter() - _pl0) * 1000.0, 1)
+                    self._set_latency("ponder_lookup_ms", (time.perf_counter() - _pl0) * 1000.0)
             except Exception:
                 pass
         if fast_move is None and not self.stop_event.is_set():
@@ -45868,7 +46553,7 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
         except Exception:
             pass
         think_real_ms = (time.perf_counter() - t0) * 1000.0
-        self.latency["think_ms"] = round(think_real_ms, 1)
+        self._set_latency("think_ms", think_real_ms)
         self.latency["council_ms"] = 0.0
         self._last_analysis = {
             "engine": "stockfish",
@@ -46182,8 +46867,8 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                  f"{move.uci()} score={analysis.score} pv={pv_s}")
         self.log(f"[{tag}] best move={move.uci()} score={analysis.score} "
                  f"pv={pv_s}")
-        self.latency["think_ms"] = round(think_ms, 1)
-        self.latency["council_ms"] = round(council_ms, 1)
+        self._set_latency("think_ms", think_ms)
+        self._set_latency("council_ms", council_ms)
 
 
         try:
@@ -47943,9 +48628,9 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
             side = str(side_override or getattr(self, "side", "auto") or "auto").lower()
             if side not in ("white", "black"):
                 return False
-            from inner_elo import record_game_result_full, load_state as _elo_load
-            data_dir = (self._runtime_data_dir()
-                        if bool(getattr(self, "hint_mode", False)) else None)
+            from analysis.inner_elo import record_game_result_full, load_state as _elo_load
+            from pathlib import Path
+            data_dir = Path(__file__).resolve().parent / "data" / "autoplay"
             m = getattr(self, "_opp_model", None) or {}
             seen_n = int(m.get("seen", 0) or 0)
             hits = float(m.get("ponder_hits", 0) or 0)
@@ -47958,12 +48643,20 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
             except Exception:
                 plies = 0
             library = getattr(self, "_library_game", None) or {}
-            game_key = "library:" + str(library["id"]) if library.get("id") else None
+            game_key = f"screen:{self._game_id}:{int(getattr(self, '_series_game_index', 1) or 1)}"
+            if library.get("id"):
+                game_key = "library:" + str(library["id"])
             adapter = getattr(self, "_native_adapter_obj", None)
             if adapter is not None:
                 state = adapter.fetch_state()
                 if isinstance(state, dict) and state.get("session_token") and state.get("fen") == self.board.fen():
                     game_key = f"native:{adapter.base_url}:{adapter.game_id}:{state['session_token']}"
+            screen_labels = getattr(self, "_screen_player_labels", {}) or {}
+            expected_id = str(self._internal_game_id() or "")
+            if (str(getattr(self, "_screen_labels_game", "")) == expected_id
+                    and screen_labels.get("opponent")):
+                signals = dict(signals or {})
+                signals["screen_opponent"] = screen_labels["opponent"]
             result_args = dict(
                 result=res,
                 game_key=game_key,
@@ -47987,9 +48680,26 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                              if data_dir is not None else _elo_load())
                 self._fast_threshold = float(
                     (elo_state or {}).get("fast_threshold", 0.65) or 0.65)
+                library_game = getattr(self, "_library_game", None)
+                if isinstance(library_game, dict):
+                    library_game["player_elo_after"] = float(
+                        (elo_state or {}).get("rating", 1500.0))
+                    library_game["elo_game_key"] = game_key
+                    opponent = (getattr(self, "_screen_player_labels", {}) or {}).get("opponent")
+                    if opponent:
+                        library_game["opponent"] = dict(opponent)
+                    self._library_save_current(compact=True)
             except Exception:
                 pass
             self.log(line)
+            try:
+                path = self._runtime_data_dir() / "player_labels.json"
+                if path.exists():
+                    saved = json.loads(path.read_text(encoding="utf-8"))
+                    if saved.get("pid") == os.getpid() and saved.get("game_id") == expected_id:
+                        path.unlink()
+            except (OSError, ValueError):
+                pass
             return True
         except Exception as exc:
             try:
@@ -48022,6 +48732,8 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
         return bool(ready)
 
     def _finish_and_maybe_continue(self):
+        if getattr(self, "_move_review", None) is not None:
+            return False
         if getattr(self, "_terminal_board_roi", None) is None:
             try:
                 terminal_roi = self._board_roi_gray(self._capture())
@@ -48057,6 +48769,7 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                 pass
         self._disarm_new_game_match("game-over")
         self.log(f"[screen-auto] Игра завершена: {result}")
+        self._last_game_result = result
         self._series_results.append(result)
         self._set_state(ScreenState.GAME_OVER)
         self._ponder_stop_now()
@@ -48124,6 +48837,7 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
             self._analyst_stop_async()
         except Exception:
             pass
+        self._last_game_result = result
         self._set_state(ScreenState.GAME_OVER)
 
         if not self._auto_new_game_enabled and not bool(getattr(self, "hint_mode", False)):
@@ -49465,6 +50179,7 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
             self._health_last = now
             h = self.health_snapshot()
             self.slog("health", h)
+            self._log_problem_report()
             try:
                 if now - float(getattr(self, "_perf_last_at", 0.0)
                                or 0.0) >= 10.0:
@@ -49633,7 +50348,7 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
         if self.engine_mode == "stockfish":
             stockfish_name = (Path(self.stockfish_path).name
                               if self.stockfish_path else "unavailable")
-            self.log(f" Движок: Stockfish CPU ({stockfish_name}); NNUE model not loaded")
+            self.log(f" Движок: Stockfish CPU ({stockfish_name}); оценка NNUE управляется движком")
         else:
             self.log(f" Модель: {self.model_path}")
         _side_label = (
@@ -49685,7 +50400,8 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
         self.log("SEARCHING FOR CHESS BOARD...")
         self._disarm_new_game_match("startup")
         try:
-            self._ensure_new_game_button_watcher()
+            if getattr(self, "_move_review", None) is None:
+                self._ensure_new_game_button_watcher()
         except Exception as exc:
             self.log(
                 f"[auto-new-game] fast watcher start failed: "
@@ -49716,6 +50432,8 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
 
             self._set_state(ScreenState.SYNC_POSITION)
             self.log("[board] detected")
+            if getattr(self, "_move_review", None) is not None:
+                self.log("[move-review] syncing live position")
             _side_resolution_started_ns = time.perf_counter_ns()
 
             if self.side_mode == "auto":
@@ -49873,6 +50591,8 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                 pass
             self._screen_state_verified = True
             self._screen_state_proof = f"startup:{getattr(self, '_resume_source', None)}"
+            if getattr(self, "_move_review", None) is not None:
+                return self._run_realtime()
             try:
                 _start_board = chess.Board()
                 _src = str(getattr(self, "_resume_source", "") or "")
@@ -50061,17 +50781,6 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                                         self, "_wait_stable_watchdog_fails", 0) or 0)
                                 except Exception:
                                     _wd_fails = 0
-                                if _wd_fails >= 3:
-                                    try:
-                                        if getattr(self, "_wait_stable_hold_logged", None) != _wd_fen:
-                                            self._wait_stable_hold_logged = _wd_fen
-                                            self.log("[state-watchdog] WAIT_STABLE HOLD "
-                                                     "on unchanged position; resync paused, "
-                                                     "watching for real changes or Stop")
-                                    except Exception:
-                                        pass
-                                    self._state_entered = time.monotonic()
-                                    continue
                                 self._wait_stable_watchdog_attempts = int(
                                     getattr(
                                         self,
@@ -50084,13 +50793,27 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                                     f"attempt="
                                     f"{self._wait_stable_watchdog_attempts}")
                                 self._wait_stable_recovery_due_at = 0.0
-                                if not self._resync_or_halt(
-                                        _recovery_reason):
-                                    break
-                                try:
-                                    self._wait_stable_watchdog_fails = _wd_fails + 1
-                                except Exception:
-                                    pass
+                                recovered = self._resync_or_halt(_recovery_reason)
+                                if not recovered:
+                                    current_state = getattr(self, "state", None)
+                                    if (self.stop_event.is_set()
+                                            or current_state in (
+                                                ScreenState.GAME_OVER,
+                                                ScreenState.STOPPED)):
+                                        break
+                                    next_fail = _wd_fails + 1
+                                    self._wait_stable_watchdog_fails = next_fail
+                                    delay = min(3.0, 0.5 * (2 ** min(next_fail - 1, 3)))
+                                    self._wait_stable_recovery_due_at = (
+                                        time.monotonic() + delay)
+                                    self._state_entered = time.monotonic()
+                                    self.log(
+                                        f"[state-watchdog] recovery attempt did not "
+                                        f"confirm a board; watcher remains active, "
+                                        f"retry in {delay:.1f}s (attempt={next_fail})")
+                                    continue
+                                self._wait_stable_watchdog_fails = 0
+                                self._wait_stable_recovery_due_at = 0.0
                                 self._state_entered = time.monotonic()
                                 continue
 
@@ -51065,7 +51788,7 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                         continue
 
 
-                    from screen_selfverify import (
+                    from gui.screen.screen_selfverify import (
                         SelfMoveVerifier, CONFIRMED, PARTIAL, FAILED)
                     if self.stop_event.is_set():
                         self.log("[control] Stop/F8 observed before mouse execution; click cancelled")
@@ -51139,8 +51862,7 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                             self.stop_event.wait(0.12)
                             continue
                         try:
-                            self.latency["hint_publish_ms"] = round(
-                                (time.perf_counter() - _hpub0) * 1000.0, 1)
+                            self._set_latency("hint_publish_ms", (time.perf_counter() - _hpub0) * 1000.0)
                         except Exception:
                             pass
                         self.log(f"[hint] arrow for {move.uci()} "
@@ -51454,8 +52176,7 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                             self.log(f"[verify] OWN MOVE NOT PHYSICALLY COMPLETED {move.uci()}: state={_phys_state} physical={_phys_ev}; internal board will NOT advance and autoplay will NOT wait for opponent")
                             _verdict = PARTIAL
 
-                    self.latency["click_ms"] = round(
-                        (time.perf_counter() - _click_t0) * 1000.0, 1)
+                    self._set_latency("click_ms", (time.perf_counter() - _click_t0) * 1000.0)
                     self._set_state(ScreenState.VERIFY_OWN_MOVE)
                     _verify_t0 = time.perf_counter()
 
@@ -51591,10 +52312,8 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                                      f"reason={type(exc).__name__}: {exc} "
                                      f"action=continue")
 
-                        self.latency["verify_ms"] = round(
-                            (time.perf_counter() - _verify_t0) * 1000.0, 1)
-                        self.latency["total_response_ms"] = round(
-                            (time.perf_counter() - _think_t0) * 1000.0, 1)
+                        self._set_latency("verify_ms", (time.perf_counter() - _verify_t0) * 1000.0)
+                        self._set_latency("total_response_ms", (time.perf_counter() - _think_t0) * 1000.0)
                         _L = self.latency
                         self.log(f"[latency] think={_L.get('think_ms')}ms "
                                   f"council={_L.get('council_ms')}ms "
@@ -51909,6 +52628,7 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
             return 1
         finally:
             try:
+                self._log_problem_report(force=True)
                 _dur = max(0.0, time.monotonic() - getattr(self, "_session_started", time.monotonic()))
                 _result = (
                     self.board.result()

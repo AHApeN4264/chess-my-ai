@@ -17,12 +17,49 @@ import chess
 import numpy as np
 
 from chess_ai_pro_launcher import ScreenAutoLauncher
-from hint_overlay import Overlay
+from gui.hint_overlay import Overlay
 from screen_autoplay import BoardGeometry, PROFILES, ScreenAutoPlayer, ScreenBoardDetector, ScreenState
 from tests.test_live_replay import ReplayPlayer, paint
 
 
 class HintWaitRuntimeTests(unittest.TestCase):
+    def test_provisional_opponent_hint_is_tagged_as_prediction(self):
+        import screen_autoplay as rt
+
+        player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+        player.hint_mode = True
+        player.state = rt.ScreenState.WAIT_OPPONENT
+        player.board = chess.Board()
+        player._consistency_monitor = None
+        player._detect_instant_move = Mock(
+            return_value=(chess.Move.from_uci("e2e4"), "only-legal"))
+        publish = Mock(return_value=True)
+        player._hint_publish = publish
+        player.log = lambda _message: None
+        with patch("screen_autoplay._board_window_in_background",
+                   return_value=False):
+            self.assertTrue(player._hint_publish_provisional(player.board))
+        publish.assert_called_once_with(
+            chess.Move.from_uci("e2e4"), _searched=False,
+            _kind="opponent_prediction")
+
+    def test_wait_stable_transition_does_not_remove_arrow(self):
+        import screen_autoplay as rt
+
+        player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+        player.state = rt.ScreenState.WAIT_OPPONENT
+        player._state_entered = time.monotonic()
+        player._event_counts = Counter()
+        player._wait_stable_recovery_due_at = 0.0
+        player._wait_stable_watchdog_attempts = 0
+        player._wait_stable_watchdog_last_at = 0.0
+        player._runtime_reports = None
+        player._hint_retire_arrow = Mock()
+        player.log = lambda _message: None
+        player._govern_resources = lambda: None
+        player._set_state(rt.ScreenState.WAIT_STABLE)
+        player._hint_retire_arrow.assert_not_called()
+
     def player(self, result):
         player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
         player.opponent_poll_interval = 1.0 / PROFILES["165 Hz Ultra"].target_capture_hz
@@ -235,7 +272,13 @@ class HintWaitRuntimeTests(unittest.TestCase):
         player._consistency_monitor = None
         player._internal_game_id = lambda: "game-1:2:1"
         player._hint_expected_reply = None
-        player._input_board_box = lambda: None
+        player._hint_square_xy = lambda square: (
+            float(chess.square_file(square) * 50),
+            float(chess.square_rank(square) * 50))
+        player._hint_piece_center_xy = lambda square, frame=None: (
+            float(chess.square_file(square) * 50),
+            float(chess.square_rank(square) * 50))
+        player._input_board_box = lambda: (0, 0, 800, 800)
         player.geom = SimpleNamespace(square=50)
         player._realtime_controller = SimpleNamespace(
             tracker=SimpleNamespace(revision=7))
@@ -272,7 +315,9 @@ class HintWaitRuntimeTests(unittest.TestCase):
                 source, target)
             with patch("screen_autoplay.pyautogui.size",
                        return_value=SimpleNamespace(width=1280, height=720)):
-                self.assertTrue(player._hint_publish_opponent_prediction())
+                with patch("screen_autoplay._board_window_in_background",
+                           return_value=False):
+                    self.assertTrue(player._hint_publish_opponent_prediction())
                 payload = json.loads(path.read_text(encoding="utf-8"))
                 self.assertEqual(
                     payload["prediction_key"]["ponder_generation"], 4)
@@ -362,7 +407,7 @@ class HintWaitRuntimeTests(unittest.TestCase):
         player._hint_square_xy = lambda square: (
             float(chess.square_file(square) * 50),
             float(chess.square_rank(square) * 50))
-        player._input_board_box = lambda: None
+        player._input_board_box = lambda: (0, 0, 800, 800)
         player.geom = SimpleNamespace(square=50)
         player._realtime_controller = SimpleNamespace(
             tracker=SimpleNamespace(revision=7))
@@ -398,7 +443,10 @@ class HintWaitRuntimeTests(unittest.TestCase):
         player._hint_square_xy = lambda square: (
             float(chess.square_file(square) * 50),
             float(chess.square_rank(square) * 50))
-        player._input_board_box = lambda: None
+        player._hint_piece_center_xy = lambda square, frame=None: (
+            float(chess.square_file(square) * 50),
+            float(chess.square_rank(square) * 50))
+        player._input_board_box = lambda: (0, 0, 800, 800)
         player.geom = SimpleNamespace(square=50)
         player._realtime_controller = SimpleNamespace(
             tracker=SimpleNamespace(revision=7))
@@ -486,7 +534,10 @@ class HintWaitRuntimeTests(unittest.TestCase):
         player._hint_square_xy = lambda square: (
             float(chess.square_file(square) * 50),
             float(chess.square_rank(square) * 50))
-        player._input_board_box = lambda: None
+        player._hint_piece_center_xy = lambda square, frame=None: (
+            float(chess.square_file(square) * 50),
+            float(chess.square_rank(square) * 50))
+        player._input_board_box = lambda: (0, 0, 800, 800)
         player.geom = SimpleNamespace(square=50)
         player._realtime_controller = SimpleNamespace(
             tracker=SimpleNamespace(revision=7))
@@ -524,7 +575,9 @@ class HintWaitRuntimeTests(unittest.TestCase):
             player._atomic_replace = replace_while_transition_waits
             with patch("screen_autoplay.pyautogui.size",
                        return_value=SimpleNamespace(width=1280, height=720)):
-                self.assertTrue(player._hint_publish_opponent_prediction())
+                with patch("screen_autoplay._board_window_in_background",
+                           return_value=False):
+                    self.assertTrue(player._hint_publish_opponent_prediction())
             transition.join(timeout=1.0)
             self.assertFalse(transition.is_alive())
             payload = written_payload["value"]
@@ -605,10 +658,12 @@ class HintWaitRuntimeTests(unittest.TestCase):
         self.assertEqual(payload["prediction_status"], "Обновляю прогноз")
         self.assertEqual(player.state, rt.ScreenState.WAIT_STABLE)
 
-    def test_prediction_overlay_renders_move_and_alternatives(self):
+    def test_prediction_overlay_draws_unique_moves_without_text(self):
         class Canvas:
             def __init__(self):
                 self.texts = []
+                self.lines = 0
+                self.polygons = 0
 
             def delete(self, tag):
                 return None
@@ -616,22 +671,35 @@ class HintWaitRuntimeTests(unittest.TestCase):
             def create_text(self, x, y, **kwargs):
                 self.texts.append(kwargs.get("text", ""))
 
+            def create_line(self, *args, **kwargs):
+                self.lines += 1
+
+            def create_polygon(self, *args, **kwargs):
+                self.polygons += 1
+
+            def create_oval(self, *args, **kwargs):
+                return None
+
         overlay = Overlay.__new__(Overlay)
         overlay.canvas = Canvas()
-        overlay._draw({
+        position = chess.Board()
+        position.push_uci("e2e4")
+        hint = {
             "kind": "opponent_prediction",
             "uci": "e7e5",
-            "prediction_san": "e5",
-            "alternatives": [{"san": "c5"}, {"san": "e6"}],
-            "prediction_provisional": True,
-            "depth": 0,
-            "from": None,
-            "to": None,
-        })
-        rendered = " ".join(overlay.canvas.texts)
-        self.assertIn("Прогноз соперника: e5", rendered)
-        self.assertIn("Другие варианты: c5 · e6", rendered)
-        self.assertIn("Предварительный прогноз", rendered)
+            "alternatives": [
+                {"uci": "e7e5"}, {"uci": "c7c5"},
+                {"uci": "d7d5"}, {"uci": "f7f5"},
+            ],
+            "fen": position.fen(),
+            "board": [0, 0, 800, 800],
+            "flipped": False,
+        }
+        arrows = Overlay._prediction_arrows(hint)
+        overlay._draw(hint)
+        self.assertEqual(len(arrows), 4)
+        self.assertEqual(overlay.canvas.texts, [])
+        self.assertEqual(overlay.canvas.polygons, 4)
 
     def test_prediction_overlay_status_does_not_draw_old_move(self):
         class Canvas:
@@ -661,12 +729,11 @@ class HintWaitRuntimeTests(unittest.TestCase):
             "from": None,
             "to": None,
         })
-        self.assertEqual(overlay.canvas.texts, [
-            "Расчёт прогноза", "Расчёт прогноза"])
+        self.assertEqual(overlay.canvas.texts, [])
         self.assertEqual(overlay.canvas.lines, 0)
         self.assertEqual(overlay.canvas.polygons, 0)
 
-    def test_prediction_overlay_expires_when_writer_stops(self):
+    def test_prediction_overlay_remains_until_writer_clears_hint(self):
         class Canvas:
             def __init__(self):
                 self.deleted = 0
@@ -687,10 +754,43 @@ class HintWaitRuntimeTests(unittest.TestCase):
             "fen": chess.STARTING_FEN,
             "ts": 1.0,
         }
-        with patch("hint_overlay.time.time", return_value=10.0):
+        with patch("gui.hint_overlay.time.time", return_value=10.0):
             overlay._tick()
         self.assertEqual(overlay.canvas.deleted, 1)
-        self.assertIsNone(overlay._last_key)
+        self.assertEqual(overlay._last_key[0], "opponent_prediction")
+
+    def test_overlay_uses_green_for_opponent_and_blue_for_own_move(self):
+        class Canvas:
+            def __init__(self):
+                self.fills = []
+
+            def delete(self, _tag):
+                return None
+
+            def create_line(self, *_args, **kwargs):
+                self.fills.append(kwargs.get("fill"))
+
+            def create_polygon(self, *_args, **kwargs):
+                self.fills.append(kwargs.get("fill"))
+
+            def create_oval(self, *_args, **kwargs):
+                return None
+
+            def create_text(self, *_args, **kwargs):
+                return None
+
+        overlay = Overlay.__new__(Overlay)
+        overlay.canvas = Canvas()
+        board = chess.Board()
+        common = {
+            "uci": "e2e4", "fen": board.fen(), "board": [0, 0, 800, 800],
+            "flipped": False, "width": 10,
+        }
+        overlay._draw(dict(common, kind="opponent_prediction"))
+        self.assertIn("#2bff4d", overlay.canvas.fills)
+        overlay.canvas.fills.clear()
+        overlay._draw(common)
+        self.assertIn("#35baff", overlay.canvas.fills)
 
 
 class CompactTerminalTests(unittest.TestCase):
@@ -803,6 +903,18 @@ class EngineBoundaryRuntimeTests(unittest.TestCase):
 
 
 class LauncherHintStartTests(unittest.TestCase):
+    def test_review_overlay_is_stopped_when_session_is_already_finished(self):
+        launcher = ScreenAutoLauncher.__new__(ScreenAutoLauncher)
+        process = SimpleNamespace(
+            poll=Mock(return_value=None), terminate=Mock(),
+            wait=Mock(return_value=0))
+        launcher._review_overlay_proc = process
+        launcher._review_session = None
+        launcher._stop_move_review()
+        process.terminate.assert_called_once_with()
+        process.wait.assert_called_once_with(timeout=2.0)
+        self.assertIsNone(launcher._review_overlay_proc)
+
     def make_launcher(self, running=False):
         launcher = ScreenAutoLauncher.__new__(ScreenAutoLauncher)
         launcher.running = running
@@ -1015,7 +1127,7 @@ class LauncherHintStartTests(unittest.TestCase):
             launcher._worker_log.assert_called_once()
 
     def test_overlay_keeps_screen_capture_enabled(self):
-        source = Path("hint_overlay.py").read_text(encoding="utf-8")
+        source = Path("gui/hint_overlay.py").read_text(encoding="utf-8")
         self.assertNotIn("SetWindowDisplayAffinity", source)
 
     def test_hint_environment_separates_runtime_and_elo_state(self):
@@ -1159,7 +1271,7 @@ class LauncherHintStartTests(unittest.TestCase):
         self.assertLess(data_dir_assign.lineno, analyzer_call.lineno)
 
     def test_hint_live_and_final_elo_use_runtime_directory(self):
-        import inner_elo
+        from analysis import inner_elo
 
         with TemporaryDirectory() as folder:
             runtime_dir = Path(folder) / "hints"
@@ -1219,7 +1331,7 @@ class LauncherHintStartTests(unittest.TestCase):
         paths = player._library_paths()
         project_root = Path(__file__).resolve().parents[1]
         self.assertEqual(paths["root"], project_root / "data" / "game_library")
-        self.assertEqual(paths["viewer"], project_root / "game_library.html")
+        self.assertEqual(paths["viewer"], project_root / "gui" / "game_library.html")
 
     def test_hint_reads_shared_recovery_history_before_isolated_history(self):
         with TemporaryDirectory() as directory:
@@ -1633,6 +1745,140 @@ class LauncherAutoplayStartTests(unittest.TestCase):
 
 
 class HintFreshProofTests(unittest.TestCase):
+    def test_exact_opponent_occupancy_requires_separate_frames(self):
+        player = self._player()
+        player.board = chess.Board()
+        move = chess.Move.from_uci("e2e4")
+        player._unique_occupancy_legal_move = Mock(return_value=(move, {"diff": 0}))
+        player._opponent_move_visual_guard = Mock(return_value=(True, "ok"))
+        first = object()
+        self.assertIsNone(player._confirm_exact_opponent_occupancy(first, 1.0)[0])
+        self.assertIsNone(player._confirm_exact_opponent_occupancy(first, 1.2)[0])
+        self.assertIsNone(player._confirm_exact_opponent_occupancy(object(), 1.04)[0])
+        result, proof = player._confirm_exact_opponent_occupancy(object(), 1.2)
+        self.assertEqual(result, move)
+        self.assertEqual(proof["temporal_hits"], 2)
+        player._opponent_move_visual_guard.return_value = (False, "contradiction")
+        self.assertIsNone(player._confirm_exact_opponent_occupancy(object(), 2.0)[0])
+
+    def test_capture_consensus_rejects_unchanged_source_or_destination(self):
+        player = self._player()
+        player.board = chess.Board("4k3/8/p7/8/2B5/8/8/4K3 w - - 0 1")
+        move = chess.Move.from_uci("c4a6")
+        proof = {"temporal_hits": 2, "confidence": 0.9}
+        player._square_luminance_side_evidence = Mock(side_effect=[
+            ("white", {"hard_color": True}), ("black", {"hard_color": True})])
+        self.assertEqual(player._opponent_move_visual_guard(move, object(), proof),
+                         (False, "source-still-occupied-by-mover"))
+        player._square_luminance_side_evidence = Mock(side_effect=[
+            (None, {}), ("black", {"hard_color": True})])
+        self.assertEqual(player._opponent_move_visual_guard(move, object(), proof),
+                         (False, "destination-still-occupied-by-opponent"))
+
+    def test_capture_consensus_requires_evidence(self):
+        player = self._player()
+        player.board = chess.Board("4k3/8/p7/8/2B5/8/8/4K3 w - - 0 1")
+        move = chess.Move.from_uci("c4a6")
+        player._square_luminance_side_evidence = Mock(return_value=(None, {}))
+        self.assertFalse(player._opponent_move_visual_guard(
+            move, object(), {"temporal_hits": 1, "confidence": 0.658})[0])
+        self.assertTrue(player._opponent_move_visual_guard(
+            move, object(), {"temporal_hits": 2, "confidence": 0.9})[0])
+        player._square_luminance_side_evidence = Mock(side_effect=[
+            (None, {}), ("white", {"hard_color": True})])
+        self.assertTrue(player._opponent_move_visual_guard(
+            move, object(), {"temporal_hits": 1, "confidence": 0.9})[0])
+
+    def test_live_friendly_destination_blocks_even_trusted_lineage(self):
+        player = self._player()
+        player.board = chess.Board("4k3/1b6/8/8/8/8/8/4K3 b - - 0 1")
+        player.side = "black"
+        player.flipped = True
+        move = chess.Move.from_uci("b7a6")
+        self.assertIn(move, player.board.legal_moves)
+        player._preferred_flipped_for_side = Mock(return_value=True)
+        player._screen_occupancy_sets = Mock(return_value={True: (set(player.board.piece_map()), {}, 9)})
+        player._template_distance_table = Mock(return_value={})
+        player._square_side_evidence = Mock(return_value=("black", {"hard_color": True}))
+        ok, evidence = player._own_source_side_guard(move, object())
+        self.assertFalse(ok)
+        self.assertEqual(evidence["reason"], "live-destination-is-friendly")
+        self.assertFalse(player._hint_move_screen_verified(player.board, move, frame=object()))
+
+    def test_hint_rejects_illegal_friendly_capture_before_screen_check(self):
+        player = self._player()
+        player.board = chess.Board("4k3/1b6/p7/8/8/8/8/4K3 b - - 0 1")
+        move = chess.Move.from_uci("b7a6")
+        self.assertFalse(player._hint_move_screen_verified(player.board, move, frame=object()))
+
+    def test_repairs_misidentified_opponent_from_two_screen_reads(self):
+        player = self._player()
+        base = chess.Board("rnb1k2r/ppppqppp/8/4p3/4n3/NP3N2/P1PP1PPP/R2QKB1R w KQkq - 1 6")
+        wrong = base.copy()
+        wrong.push_uci("f3e5")
+        actual = base.copy()
+        actual.push_uci("a3c4")
+        player.board = wrong
+        player.side = "black"
+        first = object()
+        player._capture = Mock(side_effect=[first, object()])
+        player._reconstruct = Mock(return_value=SimpleNamespace(board=actual, confidence=0.9))
+        player._tracker_confirm_board = Mock()
+        player._schedule_resume_checkpoint = Mock()
+        player._consistency_note = Mock()
+        player.log = Mock()
+        self.assertFalse(player._repair_recent_opponent_move(wrong, actual, first))
+        self.assertEqual(player.board.fen(), wrong.fen())
+        self.assertTrue(player._repair_recent_opponent_move(wrong, actual, first))
+        self.assertEqual(player.board.peek().uci(), "a3c4")
+        self.assertEqual(player._screen_state_proof, "fresh-opponent-history-repair")
+
+    def test_does_not_rewrite_own_move_or_unconfirmed_screen(self):
+        player = self._player()
+        base = chess.Board()
+        wrong = base.copy()
+        wrong.push_uci("e2e4")
+        actual = base.copy()
+        actual.push_uci("d2d4")
+        player.board = wrong
+        player.side = "white"
+        player._capture = Mock(return_value=object())
+        self.assertFalse(player._repair_recent_opponent_move(wrong, actual, object()))
+        player._capture.assert_not_called()
+        player.side = "black"
+        player._reconstruct = Mock(return_value=SimpleNamespace(board=wrong, confidence=0.9))
+        self.assertFalse(player._repair_recent_opponent_move(wrong, actual, object()))
+        self.assertEqual(player.board.fen(), wrong.fen())
+
+    def test_corrects_castling_before_the_next_reply(self):
+        player = self._player()
+        base = chess.Board("rnb2b1r/p2pk1pp/1qp5/4N3/4n3/1B6/PPPP1PPP/RNBQK2R w KQ - 3 8")
+        wrong = base.copy()
+        wrong.push_uci("h1f1")
+        actual = base.copy()
+        actual.push_uci("e1g1")
+        player.board = wrong
+        player._last_move_uci = "h1f1"
+        player._last_opponent_confirmed_at = time.monotonic()
+        player._last_opponent_screen_proof = "LEGAL TRANSITION CONSENSUS"
+        player.side = "black"
+        score = {"diff": 2, "count_delta": 0, "jaccard": 0.9}
+        occupied = set(actual.piece_map())
+        energies = {sq: 1.0 for sq in occupied}
+        player._screen_occupancy_sets = Mock(return_value={False: (occupied, energies, 1.0)})
+        self.assertFalse(player._recent_opponent_transition_anchor(
+            object(), score=score, hint_mode=True)[0])
+        frame = object()
+        player._capture = Mock(return_value=object())
+        player._reconstruct = Mock(return_value=SimpleNamespace(board=actual, confidence=0.9))
+        player._tracker_confirm_board = Mock()
+        player._schedule_resume_checkpoint = Mock()
+        player._consistency_note = Mock()
+        player.log = Mock()
+        self.assertTrue(player._repair_missed_castling(wrong, actual, frame))
+        self.assertEqual(player.board.fen(), actual.fen())
+        self.assertEqual(player._last_move_uci, "e1g1")
+
     def test_castling_and_rook_move_are_distinguished_on_fresh_frames(self):
         player = self._player()
         base = chess.Board("rnb2b1r/p2pk1pp/1qp5/4N3/4n3/1B6/PPPP1PPP/RNBQK2R w KQ - 3 8")

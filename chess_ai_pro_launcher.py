@@ -1,7 +1,7 @@
 import sys
 
 if __name__ == "__main__" and "--diagnostic-safe-mode" in sys.argv:
-    from diagnostic_safe_mode import main as diagnostic_safe_main
+    from tools.diagnostic_safe_mode import main as diagnostic_safe_main
     index = sys.argv.index("--diagnostic-safe-mode")
     raise SystemExit(diagnostic_safe_main(sys.argv[index + 1:]))
 
@@ -19,7 +19,9 @@ import ctypes
 import shutil
 import tkinter as tk
 from pathlib import Path
-from tkinter import ttk, messagebox, scrolledtext
+from tkinter import ttk, messagebox, scrolledtext, filedialog
+from gui.clipboard import copy_text
+from gui.desktop_theme import ACCENT, BORDER, MUTED, RAISED, SURFACE, TEXT, apply_desktop_theme, rook_mark, set_chess_icon, style_card_contents, style_scrolled_text, use_dark_caption
 
 if __name__ == "__main__" and os.environ.get("CHESSNNUE_ENABLE_PYTORCH") != "1":
     os.environ["CHESSNNUE_SAFE_STOCKFISH_ONLY"] = "1"
@@ -217,23 +219,26 @@ class ScreenAutoLauncher:
 
     def __init__(self, root):
         self.root = root
+        apply_desktop_theme(root)
+        use_dark_caption(root)
+        set_chess_icon(root)
         root.title("Chess AI Pro — Screen Auto Play")
 
 
         try:
             _sw = int(root.winfo_screenwidth())
             _sh = int(root.winfo_screenheight())
-            _target_w = min(940, max(960, _sw - 40))
-            _target_h = min(1450, max(1500, _sh - 40))
+            _target_w = min(760, max(750, _sw - 40))
+            _target_h = min(1200, max(620, _sh - 90))
             _x = max(0, (_sw - _target_w) // 2)
             _y = max(0, (_sh - _target_h) // 2)
             root.geometry(f"{_target_w}x{_target_h}+{_x}+{_y}")
-            root.minsize(560, 620)
-            root.maxsize(max(_sw, 1200), max(_sh, 1000))
+            root.minsize(750, 620)
+            root.maxsize(max(_sw, 1200), max(_sh, 1500))
         except Exception:
-            root.geometry("940x860")
-            root.minsize(560, 620)
-            root.maxsize(1600, 1200)
+            root.geometry("760x1050")
+            root.minsize(750, 620)
+            root.maxsize(1600, 1500)
         root.resizable(True, True)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         self._previous_sigint = None
@@ -288,19 +293,86 @@ class ScreenAutoLauncher:
         self._session_log_fh = None
         self._session_log_path = None
 
-        main = ttk.Frame(root, padding=8)
+        main = ttk.Frame(root, padding=(18, 14))
         main.pack(fill="both", expand=True)
 
-        title = ttk.Label(main, text="Chess AI Pro — Управление экраном", font=("Segoe UI", 13, "bold"))
-        title.pack(anchor="w")
-        subtitle = ttk.Label(
-            main,
-            text="Автодоска • сохранение позиции • подробный терминал • F8 — стоп.",
-            wraplength=580,
-        )
-        subtitle.pack(anchor="w", pady=(2, 6))
+        title_row = ttk.Frame(main)
+        title_row.pack(fill="x", pady=(0, 10))
+        rook_mark(title_row).pack(side="left", padx=(0, 11))
+        brand = ttk.Frame(title_row)
+        brand.pack(side="left", anchor="w")
+        ttk.Label(brand, text="Chess AI Pro", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(brand, text="Панель управления", style="Muted.TLabel").pack(anchor="w")
+        self.copy_log_button = ttk.Button(
+            title_row, text="Копировать лог", style="Quiet.TButton",
+            command=self.copy_all_terminal)
+        self.copy_log_button.pack(side="right")
+        tk.Frame(main, background=BORDER, height=1).pack(fill="x", pady=(0, 6))
 
-        settings = ttk.LabelFrame(main, text="Настройки", padding=6)
+        review = ttk.LabelFrame(main, text="Судья хода · прямая партия", padding=(12, 8),
+                                style="Card.TLabelframe")
+        review.pack(fill="x", pady=(5, 4))
+        self._review_session = None
+        self._review_thread = None
+        self._review_stop = None
+        self._review_player = None
+        self._review_status = tk.StringVar(value="Откройте текущую партию и запустите судью")
+        self._review_latest = tk.StringVar(value="— / 10")
+        self._review_detail = tk.StringVar(value="")
+        self._review_line = tk.StringVar(value="")
+        self._review_items = []
+        self._review_last_report = None
+        self._player_style_title = tk.StringVar(value="Профиль стиля загружается…")
+        self._player_style_evidence = tk.StringVar(value="")
+        self._player_style_share = ""
+        review_header = ttk.Frame(review)
+        review_header.pack(fill="x")
+        ttk.Label(review_header, textvariable=self._review_latest,
+                  style="Score.TLabel").pack(side="left")
+        self._review_button = ttk.Button(review_header, text="Запустить судью",
+                                         command=self.toggle_move_review)
+        self._review_button.pack(side="right")
+        self._review_report_button = ttk.Button(
+            review_header, text="Открыть HTML-разбор", state="disabled",
+            command=self._open_live_review_report)
+        self._review_report_button.pack(side="right", padx=(0, 8))
+        review_status_label = ttk.Label(review, textvariable=self._review_status)
+        review_status_label.pack(anchor="w")
+        review_detail_label = ttk.Label(review, textvariable=self._review_detail, wraplength=680)
+        review_line_label = ttk.Label(review, textvariable=self._review_line, wraplength=680)
+
+        def update_review_labels(*_):
+            if self._review_detail.get():
+                review_detail_label.pack(anchor="w", after=review_status_label)
+            else:
+                review_detail_label.pack_forget()
+            if self._review_line.get():
+                review_line_label.pack(anchor="w", after=review_detail_label
+                                       if self._review_detail.get() else review_status_label)
+            else:
+                review_line_label.pack_forget()
+
+        self._review_detail.trace_add("write", update_review_labels)
+        self._review_line.trace_add("write", update_review_labels)
+        style_frame = ttk.Frame(review)
+        style_frame.pack(fill="x", pady=(7, 0))
+        style_info = ttk.Frame(style_frame)
+        style_info.pack(fill="x", expand=True)
+        ttk.Label(style_info, textvariable=self._player_style_title,
+                  style="Accent.TLabel").pack(anchor="w")
+        ttk.Label(style_info, textvariable=self._player_style_evidence,
+                  style="Card.Muted.TLabel", wraplength=680,
+                  justify="left").pack(anchor="w", fill="x")
+        style_actions = ttk.Frame(style_frame)
+        style_actions.pack(fill="x", pady=(4, 0))
+        style_copy = ttk.Button(style_actions, text="Скопировать профиль",
+                                command=self.copy_player_style)
+        style_copy.pack(side="right")
+        style_refresh = ttk.Button(style_actions, text="Обновить",
+                                   command=self.refresh_player_style)
+        style_refresh.pack(side="right", padx=(0, 6))
+        self.root.after_idle(self.refresh_player_style)
+        settings = ttk.LabelFrame(main, text="Настройки", padding=10, style="Card.TLabelframe")
         settings.pack(fill="x")
 
         self.model_var = tk.StringVar()
@@ -330,7 +402,7 @@ class ScreenAutoLauncher:
         self._base_nnue_path = None
 
         ttk.Label(settings, text="Модель:").grid(row=0, column=0, sticky="w", padx=(0, 8), pady=4)
-        self.model_box = ttk.Combobox(settings, textvariable=self.model_var, width=38, state="readonly")
+        self.model_box = ttk.Combobox(settings, textvariable=self.model_var, width=29, state="readonly")
         self.model_box.grid(row=0, column=1, columnspan=2, sticky="ew", pady=4)
         self.model_box.bind("<<ComboboxSelected>>", self._on_model_selected, add="+")
 
@@ -342,32 +414,45 @@ class ScreenAutoLauncher:
         ttk.Button(settings, text="Обновить", command=self.refresh_models).grid(row=0, column=3, padx=(8, 0), pady=4)
 
         ttk.Label(settings, text="Играет за:").grid(row=1, column=0, sticky="w", padx=(0, 8), pady=4)
+        side_choices = ttk.Frame(settings)
+        side_choices.grid(row=1, column=1, columnspan=3, sticky="w", pady=4)
         ttk.Radiobutton(
-            settings, text="Авто (нижняя сторона)",
-            variable=self.side_var, value="auto"
-        ).grid(row=1, column=1, sticky="w", pady=4)
+            side_choices, text="Авто (нижняя сторона)",
+            variable=self.side_var, value="auto", style="Segment.TRadiobutton"
+        ).pack(side="left", padx=(0, 4))
         ttk.Radiobutton(
-            settings, text="Белых",
-            variable=self.side_var, value="white"
-        ).grid(row=1, column=2, sticky="w", pady=4)
+            side_choices, text="Белых",
+            variable=self.side_var, value="white", style="Segment.TRadiobutton"
+        ).pack(side="left", padx=(0, 4))
         ttk.Radiobutton(
-            settings, text="Чёрных",
-            variable=self.side_var, value="black"
-        ).grid(row=1, column=3, sticky="w", pady=4)
+            side_choices, text="Чёрных",
+            variable=self.side_var, value="black", style="Segment.TRadiobutton"
+        ).pack(side="left")
 
-        ttk.Label(settings, text="Глубина:").grid(row=2, column=0, sticky="w", padx=(0, 8), pady=4)
-        ttk.Spinbox(settings, from_=1, to=50, increment=1, textvariable=self.depth_var, width=8).grid(row=2, column=1, sticky="w", pady=4)
+        advanced_window = tk.Toplevel(root)
+        advanced_window.withdraw()
+        use_dark_caption(advanced_window)
+        advanced_window.title("Chess AI Pro — Параметры")
+        advanced_window.transient(root)
+        advanced_window.protocol("WM_DELETE_WINDOW", advanced_window.withdraw)
+        advanced_settings = ttk.Frame(advanced_window, padding=16)
+        advanced_settings.pack(fill="both", expand=True)
+        ttk.Label(advanced_settings, text="Параметры расчёта", style="Accent.TLabel").grid(
+            row=0, column=0, columnspan=4, sticky="w", pady=(0, 8))
+
+        ttk.Label(advanced_settings, text="Глубина:").grid(row=2, column=0, sticky="w", padx=(0, 8), pady=4)
+        ttk.Spinbox(advanced_settings, from_=1, to=50, increment=1, textvariable=self.depth_var, width=8).grid(row=2, column=1, sticky="w", pady=4)
         self.manual_budget_chk = ttk.Checkbutton(
-            settings, text="свой бюджет", variable=self.manual_budget_var,
+            advanced_settings, text="свой бюджет", variable=self.manual_budget_var,
             command=self._on_manual_budget_changed)
-        ttk.Label(settings, text="Бюджет времени (мс):").grid(row=2, column=2, sticky="e", padx=(8, 8), pady=4)
-        self.manual_budget_chk.grid(row=2, column=3, sticky="w", padx=(0, 4))
-        self.movetime_box = ttk.Spinbox(settings, from_=300, to=60000, increment=250,
+        ttk.Label(advanced_settings, text="Бюджет времени (мс):").grid(row=8, column=0, sticky="w", padx=(0, 8), pady=4)
+        self.manual_budget_chk.grid(row=8, column=1, sticky="w", padx=(0, 4))
+        self.movetime_box = ttk.Spinbox(advanced_settings, from_=300, to=60000, increment=250,
                                         textvariable=self.movetime_var, width=10)
-        self.movetime_box.grid(row=2, column=4, sticky="w", pady=4)
+        self.movetime_box.grid(row=8, column=2, sticky="w", pady=4)
 
-        ttk.Label(settings, text="Диапазон авто-глубины:").grid(row=3, column=0, sticky="w", padx=(0, 8), pady=4)
-        _range_frame = ttk.Frame(settings)
+        ttk.Label(advanced_settings, text="Диапазон авто-глубины:").grid(row=3, column=0, sticky="w", padx=(0, 8), pady=4)
+        _range_frame = ttk.Frame(advanced_settings)
         _range_frame.grid(row=3, column=1, columnspan=2, sticky="w", pady=4)
         ttk.Label(_range_frame, text="от:").pack(side="left")
         self.depth_lo_box = ttk.Spinbox(_range_frame, from_=1, to=50, increment=1,
@@ -378,122 +463,115 @@ class ScreenAutoLauncher:
                                         textvariable=self.depth_hi_var, width=5)
         self.depth_hi_box.pack(side="left", padx=(4, 0))
 
-        ttk.Label(settings, text="Лимит полного ответа (мс):").grid(row=4, column=0, sticky="w", padx=(0, 8), pady=4)
-        self.total_limit_box = ttk.Spinbox(settings, from_=0, to=120000, increment=500,
+        mode_label = ttk.Label(advanced_settings, text="Режим расчёта:")
+        mode_label.grid(row=4, column=0, sticky="w", padx=(0, 8), pady=4)
+        self.total_limit_box = ttk.Spinbox(advanced_settings, from_=0, to=120000, increment=500,
                                            textvariable=self.total_limit_var, width=8)
-        self.total_limit_box.grid(row=4, column=1, sticky="w", pady=4)
-        mode_frame = ttk.Frame(settings)
-        mode_frame.grid(row=4, column=2, columnspan=2, sticky="w", padx=(8,0), pady=4)
+        self.total_limit_box.grid(row=10, column=1, sticky="w", pady=4)
+        ttk.Label(advanced_settings, text="Лимит ответа (мс):").grid(row=10, column=0, sticky="w", padx=(0, 8), pady=4)
+        mode_frame = ttk.Frame(advanced_settings)
+        mode_frame.grid(row=4, column=1, columnspan=3, sticky="w", pady=4)
         ttk.Radiobutton(mode_frame, text="Авто до уверенности",
                         variable=self.analysis_mode_var, value="adaptive",
-                        command=self._on_analysis_mode_changed).pack(side="left")
+                        command=self._on_analysis_mode_changed).grid(row=0, column=0, sticky="w")
         ttk.Radiobutton(mode_frame, text="Умный (авто)",
                         variable=self.analysis_mode_var, value="smart",
-                        command=self._on_analysis_mode_changed).pack(side="left", padx=(10,0))
+                        command=self._on_analysis_mode_changed).grid(row=0, column=1, sticky="w", padx=(10, 0))
         ttk.Radiobutton(mode_frame, text="Авто-глубина (от–до)",
                         variable=self.analysis_mode_var, value="auto_depth",
-                        command=self._on_analysis_mode_changed).pack(side="left", padx=(10,0))
+                        command=self._on_analysis_mode_changed).grid(row=1, column=0, sticky="w")
         ttk.Radiobutton(mode_frame, text="Фикс. время",
                         variable=self.analysis_mode_var, value="fixed",
-                        command=self._on_analysis_mode_changed).pack(side="left", padx=(10,0))
+                        command=self._on_analysis_mode_changed).grid(row=1, column=1, sticky="w", padx=(10, 0))
+        mode_label.grid_remove()
+        mode_frame.grid_remove()
 
-        ttk.Label(settings, text="Повтор поиска доски (с):").grid(row=5, column=0, sticky="w", padx=(0, 8), pady=4)
-        ttk.Spinbox(settings, from_=0.10, to=3.00, increment=0.05, textvariable=self.scan_var, width=8).grid(row=5, column=1, sticky="w", pady=4)
-        ttk.Label(settings, text="Задержка после хода (с):").grid(row=5, column=2, sticky="e", padx=(8, 8), pady=4)
-        ttk.Spinbox(settings, from_=0.00, to=3.00, increment=0.05, textvariable=self.delay_var, width=8).grid(row=5, column=3, sticky="w", pady=4)
+        ttk.Label(advanced_settings, text="Повтор поиска доски (с):").grid(row=5, column=0, sticky="w", padx=(0, 8), pady=4)
+        ttk.Spinbox(advanced_settings, from_=0.10, to=3.00, increment=0.05, textvariable=self.scan_var, width=8).grid(row=5, column=1, sticky="w", pady=4)
+        ttk.Label(advanced_settings, text="Задержка после хода (с):").grid(row=9, column=0, sticky="w", padx=(0, 8), pady=4)
+        ttk.Spinbox(advanced_settings, from_=0.00, to=3.00, increment=0.05, textvariable=self.delay_var, width=8).grid(row=9, column=1, sticky="w", pady=4)
 
-        ttk.Label(settings, text="Ввод хода:").grid(row=6, column=0, sticky="w", padx=(0, 8), pady=4)
+        ttk.Label(advanced_settings, text="Ввод хода:").grid(row=6, column=0, sticky="w", padx=(0, 8), pady=4)
         ttk.Radiobutton(
-            settings, text="Авто",
+            advanced_settings, text="Авто",
             variable=self.click_mode_var, value="auto"
         ).grid(row=6, column=1, sticky="w", pady=4)
         ttk.Radiobutton(
-            settings, text="2 клика",
+            advanced_settings, text="2 клика",
             variable=self.click_mode_var, value="clicks"
         ).grid(row=6, column=2, sticky="w", pady=4)
         ttk.Radiobutton(
-            settings, text="1 нажатие (drag)",
+            advanced_settings, text="1 нажатие (drag)",
             variable=self.click_mode_var, value="drag"
         ).grid(row=6, column=3, sticky="w", pady=4)
 
-        ttk.Label(settings, text="Глубина подсказок:").grid(row=7, column=0, sticky="w", padx=(0, 8), pady=4)
+        ttk.Label(advanced_settings, text="Глубина подсказок:").grid(row=7, column=0, sticky="w", padx=(0, 8), pady=4)
         self.hint_depth_box = ttk.Spinbox(
-            settings, from_=1, to=50, increment=1,
+            advanced_settings, from_=1, to=50, increment=1,
             textvariable=self.hint_depth_var, width=5)
         self.hint_depth_box.grid(row=7, column=1, sticky="w", pady=4)
 
         for col in range(4):
             settings.columnconfigure(col, weight=1 if col == 1 else 0)
 
+        def toggle_advanced_settings():
+            advanced_window.deiconify()
+            advanced_window.lift()
+            advanced_window.focus_set()
 
-        profile_frame = ttk.LabelFrame(main, text="Realtime / Live Screen", padding=8)
+        utility_row = ttk.Frame(main)
+        advanced_button = ttk.Button(utility_row, text="Расширенные параметры", style="Quiet.TButton",
+                                     command=toggle_advanced_settings)
+        advanced_button.pack(side="left", padx=(0, 4))
+
+
+        profile_frame = ttk.LabelFrame(main, text="Захват экрана", padding=10,
+                                       style="Card.TLabelframe")
         profile_frame.pack(fill="x", pady=(7, 0))
         ttk.Label(profile_frame, text="Профиль ответа:", font=("Segoe UI", 10, "bold")).pack(side="left", padx=(0, 14))
         for name in PROFILES:
             ttk.Radiobutton(profile_frame, text=name, value=name, variable=self.realtime_profile_var,
+                            style="Segment.TRadiobutton",
                             command=self._on_realtime_profile_changed).pack(side="left", padx=10)
         self.realtime_effective_var = tk.StringVar(value="Фактическая частота появится после запуска")
-        ttk.Label(main, textvariable=self.realtime_effective_var, foreground="#444").pack(fill="x")
+        ttk.Label(main, textvariable=self.realtime_effective_var, style="Muted.TLabel").pack(fill="x")
 
         actions = ttk.Frame(main)
-        actions.pack(fill="x", pady=(7, 4))
-        self.start_btn = ttk.Button(actions, text="▶ Запустить Screen Auto Play", command=self.start)
+        actions.pack(fill="x", pady=(7, 4), before=review)
+        primary_actions = ttk.Frame(actions)
+        primary_actions.pack(fill="x")
+        secondary_actions = ttk.Frame(actions)
+        secondary_actions.pack(fill="x", pady=(4, 0))
+        self.start_btn = ttk.Button(primary_actions, text="Запустить автоигру", style="Primary.TButton", command=self.start)
         self.start_btn.pack(side="left")
-        self.stop_btn = ttk.Button(actions, text="■ Стоп", command=self.stop, state="disabled")
+        self.stop_btn = ttk.Button(primary_actions, text="Стоп", style="Danger.TButton", command=self.stop, state="disabled")
         self.stop_btn.pack(side="left", padx=8)
-        self.vision_btn = ttk.Button(actions, text="👁 Vision WS", command=self.start_vision_server)
-        self.vision_btn.pack(side="left", padx=8)
-        self.hint_btn = ttk.Button(actions, text="💡 Подсказки", command=self.start_hints)
+        self.hint_btn = ttk.Button(primary_actions, text="Подсказки", command=self.start_hints)
         self.hint_btn.pack(side="left", padx=8)
-        self.board_btn = ttk.Button(actions, text="♟ Внутренняя доска", command=self.toggle_board_window)
-        self.board_btn.pack(side="left", padx=8)
-        ttk.Checkbutton(
-            actions, text="Поверх всех окон",
-            variable=self.always_on_top_var,
-            command=self._apply_window_pin
-        ).pack(side="right", padx=(8, 0))
-        ttk.Label(actions, textvariable=self._topmost_indicator_var,
-                  foreground="#555").pack(side="right", padx=(4, 0))
-        ttk.Checkbutton(
-            actions, text="Автоповтор партий",
-            variable=self.auto_replay_var,
-            command=self._on_auto_replay_changed
-        ).pack(side="right", padx=(4, 0))
-        ttk.Checkbutton(
-            actions, text="Быстрый режим",
-            variable=self.performance_var,
-        ).pack(side="right", padx=(4, 0))
-        manual_actions = ttk.Frame(main)
-        manual_actions.pack(fill="x", pady=(0, 4))
-        self.manual_win_btn = ttk.Button(
-            manual_actions, text="🏁 Засчитать победу",
-            command=self.record_manual_win, state="disabled")
-        self.manual_win_btn.pack(side="left")
-        ttk.Button(main, text="👁 VISION DEBUG",
-                   command=self.toggle_vision_debug_window).pack(
-                       anchor="w", pady=(0, 4))
+        utility_row.pack(fill="x", pady=(4, 2))
+        tools_toggle = ttk.Button(utility_row, text="Инструменты", style="Quiet.TButton",
+                                  command=lambda: self._term_nb.select(self._tools_page))
+        tools_toggle.pack(side="left")
 
         self.status = tk.StringVar(value="Готов. По умолчанию: адаптивный режим до уверенности; время хода в нём игнорируется.")
-        ttk.Label(main, textvariable=self.status, anchor="w", wraplength=580).pack(fill="x", pady=(2, 4))
+        session = ttk.Frame(main, padding=(12, 8), style="Card.TFrame")
+        session.pack(fill="x", pady=(6, 4))
+        session.columnconfigure(1, weight=1)
+        ttk.Label(session, text="Сессия", style="Card.Accent.TLabel").grid(
+            row=0, column=0, sticky="w", padx=(0, 12))
+        ttk.Label(session, textvariable=self.status, anchor="e", wraplength=530,
+                  style="Card.Muted.TLabel").grid(row=0, column=1, sticky="ew")
         self.match_var = tk.StringVar(value="Матч: ход 1 • очередь белых • 00:00")
         ttk.Label(
-            main, textvariable=self.match_var, anchor="w",
-            wraplength=580, foreground="#222"
-        ).pack(fill="x", pady=(0, 3))
+            session, textvariable=self.match_var, anchor="w",
+            wraplength=680, style="Card.TLabel"
+        ).grid(row=1, column=0, columnspan=2, sticky="ew", pady=(4, 0))
         self.stats_var = tk.StringVar(value="Статистика: ходов ИИ 0 | среднее обдумывание — | средний полный ход — | обнаружение соперника —")
-        ttk.Label(main, textvariable=self.stats_var, anchor="w", wraplength=580, foreground="#444").pack(fill="x", pady=(0, 8))
-
-        elo_frame = ttk.LabelFrame(main, text="Внутренний ELO", padding=6)
-        elo_frame.pack(fill="x", pady=(0, 8))
         self.elo_main_var = tk.StringVar(value="ELO: — | Партий: 0 (0W-0D-0L)")
-        ttk.Label(elo_frame, textvariable=self.elo_main_var, anchor="w",
-                  wraplength=560, font=("Segoe UI", 10, "bold")).pack(fill="x")
         self.elo_live_var = tk.StringVar(value="Соперник: —")
-        ttk.Label(elo_frame, textvariable=self.elo_live_var, anchor="w",
-                  wraplength=560, foreground="#222").pack(fill="x")
         self.elo_cal_var = tk.StringVar(value="Калибровка: —")
-        ttk.Label(elo_frame, textvariable=self.elo_cal_var, anchor="w",
-                  wraplength=560, foreground="#555").pack(fill="x")
+        ttk.Label(session, textvariable=self.elo_main_var, anchor="w",
+                  style="Card.Muted.TLabel").grid(row=2, column=0, columnspan=2, sticky="ew")
 
         self._term_nb = ttk.Notebook(main)
         self._term_nb.pack(fill="both", expand=True, pady=(4, 8))
@@ -501,9 +579,9 @@ class ScreenAutoLauncher:
         term_page = ttk.Frame(self._term_nb, padding=4)
         self._term_nb.add(term_page, text="Терминал")
         self.terminal = scrolledtext.ScrolledText(
-            term_page, height=14, wrap="none", font=("Consolas", 9),
+            term_page, width=68, height=14, wrap="none", font=("Consolas", 9),
             state="normal", exportselection=True, undo=False)
-        self.terminal.pack(fill="both", expand=True)
+        style_scrolled_text(self.terminal)
 
 
         self.terminal.bind("<Control-KeyPress>", self._terminal_control_key, add="+")
@@ -515,21 +593,60 @@ class ScreenAutoLauncher:
         self._terminal_menu.add_command(label="Выделить всё", command=self.select_all_terminal)
         self._terminal_menu.add_command(label="Копировать всё", command=self.copy_all_terminal)
         terminal_actions = ttk.Frame(term_page)
-        terminal_actions.pack(fill="x", pady=(3, 0))
+        terminal_actions.pack(side="bottom", fill="x", pady=(3, 0))
         ttk.Button(terminal_actions, text="Копировать всё", command=self.copy_all_terminal).pack(side="left")
         ttk.Button(terminal_actions, text="Очистить терминал", command=self.clear_terminal).pack(side="left", padx=6)
         ttk.Button(terminal_actions, text="Прокрутка вниз", command=self.scroll_terminal).pack(side="left", padx=6)
+        self.terminal.pack(fill="both", expand=True)
 
         elo_page = ttk.Frame(self._term_nb, padding=4)
         self._term_nb.add(elo_page, text="ELO")
         self._build_elo_tab(elo_page)
+        for var in (self.elo_live_var, self.elo_cal_var, self.stats_var):
+            ttk.Label(elo_page, textvariable=var, anchor="w",
+                      wraplength=680, style="Muted.TLabel").pack(fill="x")
+        review_page = ttk.Frame(self._term_nb, padding=4)
+        self._term_nb.add(review_page, text="Судья")
+        self._review_history = tk.Listbox(review_page, height=5, exportselection=False,
+                                          background=SURFACE, foreground=TEXT,
+                                          selectbackground=RAISED, selectforeground=ACCENT,
+                                          relief="flat", borderwidth=0)
+        self._review_history.bind("<<ListboxSelect>>", self._show_review_selection)
+        review_scroll = ttk.Scrollbar(review_page, command=self._review_history.yview)
+        self._review_history.configure(yscrollcommand=review_scroll.set)
+        review_scroll.pack(side="right", fill="y")
+        self._review_history.pack(side="left", fill="both", expand=True)
+        self._tools_page = ttk.Frame(self._term_nb, padding=12)
+        self._term_nb.add(self._tools_page, text="Инструменты")
+        tools_actions = ttk.Frame(self._tools_page)
+        tools_actions.pack(fill="x", pady=(0, 8))
+        self.vision_btn = ttk.Button(tools_actions, text="Vision WS", command=self.start_vision_server)
+        self.vision_btn.pack(side="left", padx=(0, 8))
+        self.board_btn = ttk.Button(tools_actions, text="Внутренняя доска", command=self.toggle_board_window)
+        self.board_btn.pack(side="left", padx=(0, 8))
+        ttk.Button(tools_actions, text="Vision Debug", command=self.toggle_vision_debug_window).pack(side="left")
+        ttk.Button(tools_actions, text="Разобрать партию", command=self.open_game_review).pack(side="left", padx=(8, 0))
+        options_actions = ttk.Frame(self._tools_page)
+        options_actions.pack(fill="x", pady=(0, 8))
+        ttk.Checkbutton(options_actions, text="Поверх всех окон", variable=self.always_on_top_var,
+                        command=self._apply_window_pin).pack(side="left", padx=(0, 8))
+        ttk.Label(options_actions, textvariable=self._topmost_indicator_var,
+                  style="Muted.TLabel").pack(side="left", padx=(4, 8))
+        ttk.Checkbutton(options_actions, text="Автоповтор партий", variable=self.auto_replay_var,
+                        command=self._on_auto_replay_changed).pack(side="left", padx=(4, 8))
+        ttk.Checkbutton(options_actions, text="Быстрый режим", variable=self.performance_var).pack(side="left")
+        self.manual_win_btn = ttk.Button(secondary_actions, text="Засчитать победу",
+                                         command=self.record_manual_win, state="disabled")
         try:
             self._term_nb.bind(
                 "<<NotebookTabChanged>>", self._on_term_tab_changed, add="+")
         except Exception:
             pass
 
-        ttk.Label(main, text="F8 — глобальный стоп • все 64 клетки должны быть видимы", foreground="#555").pack(anchor="w", pady=(0, 2))
+        ttk.Label(main, text="F8 — глобальный стоп • все 64 клетки должны быть видимы", style="Muted.TLabel").pack(anchor="w", pady=(0, 2))
+
+        for card in (review, settings, profile_frame):
+            style_card_contents(card)
 
         self.refresh_models()
         self._load_launcher_settings()
@@ -716,11 +833,7 @@ class ScreenAutoLauncher:
         if text is None:
             return False
         try:
-            self.root.clipboard_clear()
-            self.root.clipboard_append(str(text))
-
-
-            self.root.update()
+            copy_text(self.root, text)
             return True
         except Exception as exc:
             try:
@@ -746,12 +859,33 @@ class ScreenAutoLauncher:
     def copy_all_terminal(self):
         try:
             text = self.terminal.get("1.0", "end-1c")
+            if not text.strip():
+                self._copy_log_feedback("Лог пока пуст")
+                return False
             if self._clipboard_set(text):
                 self.status.set("Весь терминал скопирован в буфер обмена.")
+                self._copy_log_feedback("Скопировано")
                 return True
+            self._copy_log_feedback("Ошибка копирования")
             return False
-        except Exception:
+        except Exception as exc:
+            self.status.set(f"Ошибка копирования: {exc}")
+            self._copy_log_feedback("Ошибка копирования")
             return False
+
+    def _copy_log_feedback(self, message):
+        button = getattr(self, "copy_log_button", None)
+        if button is None:
+            return
+        try:
+            button.configure(text=message)
+            previous = getattr(self, "_copy_log_reset", None)
+            if previous is not None:
+                self.root.after_cancel(previous)
+            self._copy_log_reset = self.root.after(
+                2200, lambda: button.configure(text="Копировать лог"))
+        except tk.TclError:
+            pass
 
     def select_all_terminal(self):
         try:
@@ -1001,10 +1135,10 @@ class ScreenAutoLauncher:
                   font=("Segoe UI", 10, "bold")).pack(fill="x")
         self._elo_tot_var = tk.StringVar(value="Партий пока нет")
         ttk.Label(page, textvariable=self._elo_tot_var, anchor="w",
-                  wraplength=640, foreground="#222").pack(fill="x")
+                  wraplength=640, style="Accent.TLabel").pack(fill="x")
         self._elo_extra_var = tk.StringVar(value="")
         ttk.Label(page, textvariable=self._elo_extra_var, anchor="w",
-                  wraplength=640, foreground="#555").pack(fill="x", pady=(0, 4))
+                  wraplength=640, style="Muted.TLabel").pack(fill="x", pady=(0, 4))
 
         cols = ("n", "time", "res", "opp", "delta", "rating")
         self._elo_tree = ttk.Treeview(page, columns=cols, show="headings",
@@ -1022,9 +1156,9 @@ class ScreenAutoLauncher:
         self._elo_tree.column("delta", width=70, anchor="center", stretch=False)
         self._elo_tree.column("rating", width=80, anchor="center", stretch=False)
         try:
-            self._elo_tree.tag_configure("win", foreground="#0a7a1f")
-            self._elo_tree.tag_configure("draw", foreground="#666666")
-            self._elo_tree.tag_configure("loss", foreground="#c02727")
+            self._elo_tree.tag_configure("win", foreground=ACCENT)
+            self._elo_tree.tag_configure("draw", foreground=MUTED)
+            self._elo_tree.tag_configure("loss", foreground="#e87579")
         except Exception:
             pass
         _sb = ttk.Scrollbar(page, orient="vertical",
@@ -1111,7 +1245,7 @@ class ScreenAutoLauncher:
                 analyzer = getattr(player, "_strength_analyzer", None) if player is not None else None
                 if analyzer is None:
                     try:
-                        from inner_elo import OpponentStrengthAnalyzer as _OSA
+                        from analysis.inner_elo import OpponentStrengthAnalyzer as _OSA
                         analyzer = _OSA()
                     except Exception:
                         analyzer = None
@@ -1216,8 +1350,8 @@ class ScreenAutoLauncher:
 
     def _refresh_elo_tab_now(self):
         try:
-            p = Path(__file__).resolve().parent / "data" / "autoplay" / "inner_elo.json"
-            st = json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+            from analysis.elo_summary import load_display_summary
+            st = load_display_summary(Path(__file__).resolve().parent / "data" / "autoplay")
         except Exception:
             st = None
         self._refresh_elo_tab(st)
@@ -1252,19 +1386,20 @@ class ScreenAutoLauncher:
             self._elo_sig = sig
             for row in tree.get_children():
                 tree.delete(row)
-            if not hist:
+            if not hist and not int((st or {}).get("games", 0) or 0):
                 self._elo_sum_var.set("ELO: 1500 (ещё нет партий)")
                 self._elo_tot_var.set("")
                 self._elo_extra_var.set("")
                 return
             import datetime as _dt
             total_delta = rating - 1500.0
-            span = self._elo_fmt_span(
+            span = (self._elo_fmt_span(
                 (hist[-1].get("ts", 0) or 0) - (hist[0].get("ts", 0) or 0))
-            w = sum(1 for e in hist if (e.get("score", 0) or 0) == 1.0)
-            d = sum(1 for e in hist if (e.get("score", 0) or 0) == 0.5)
-            l = sum(1 for e in hist if (e.get("score", 0) or 0) == 0.0)
-            n = len(hist)
+                    if hist else "—")
+            w = int((st or {}).get("wins", 0) or 0)
+            d = int((st or {}).get("draws", 0) or 0)
+            l = int((st or {}).get("losses", 0) or 0)
+            n = int((st or {}).get("games", 0) or 0)
             winrate = 100.0 * (w + 0.5 * d) / max(1, n)
             streak, i = 0, len(hist) - 1
             while i >= 0 and (hist[i].get("score", 0) or 0) == 1.0:
@@ -1273,20 +1408,30 @@ class ScreenAutoLauncher:
             opps = [e.get("opp_elo") for e in hist
                     if isinstance(e.get("opp_elo"), (int, float))]
             avg_opp = sum(opps) / len(opps) if opps else None
-            best = max(hist, key=lambda e: float(e.get("delta", 0) or 0))
+            best = max(hist, key=lambda e: float(e.get("delta", 0) or 0)) if hist else {}
             last5 = hist[-5:]
             l5w = sum(1 for e in last5 if (e.get("score", 0) or 0) == 1.0)
+            legacy_games = int((st or {}).get("legacy_games", 0) or 0)
+            legacy_text = (f"  • Подсказки ELO: {float((st or {}).get('legacy_rating', 1500.0)):.0f} "
+                           f"({legacy_games} партий)" if legacy_games else "")
             self._elo_sum_var.set(
-                f"ELO: {rating:.0f} ({total_delta:+.0f} за всё время, {span})")
+                f"ELO авто: {rating:.0f} ({total_delta:+.0f} за всё время, {span}){legacy_text}")
+            total_w = w + int((st or {}).get("legacy_wins", 0) or 0)
+            total_d = d + int((st or {}).get("legacy_draws", 0) or 0)
+            total_l = l + int((st or {}).get("legacy_losses", 0) or 0)
+            total_n = n + int((st or {}).get("legacy_games", 0) or 0)
+            total_winrate = 100.0 * (total_w + 0.5 * total_d) / max(1, total_n)
             self._elo_tot_var.set(
-                f"Партий: {n}  •  Побед: {w}  •  Ничьих: {d}  •  "
-                f"Поражений: {l}  •  Набрано: {winrate:.0f}%  •  "
+                f"Партий всего: {total_n} ({n} авто + {total_n-n} подсказки)  •  "
+                f"Побед: {total_w}  •  Ничьих: {total_d}  •  "
+                f"Поражений: {total_l}  •  Набрано: {total_winrate:.0f}%  •  "
                 f"Серия побед: {streak}")
             extra = (f"Средний соперник: ~{avg_opp:.0f}" if avg_opp else
                      "Средний соперник: —")
-            extra += (f"  •  Лучшая партия: {best.get('delta', 0):+.0f} "
-                      f"vs ~{best.get('opp_elo', '—')}  •  "
-                      f"Последние {len(last5)}: {l5w}W")
+            if hist:
+                extra += (f"  •  Лучшая партия: {best.get('delta', 0):+.0f} "
+                          f"vs ~{best.get('opp_elo', '—')}  •  "
+                          f"Последние {len(last5)}: {l5w}W")
             try:
                 _s = live.get("S", None)
                 _oe = live.get("opp_elo", None)
@@ -1406,6 +1551,25 @@ class ScreenAutoLauncher:
 
     def _live_opponent_strength_text(self):
         try:
+            root = Path(__file__).resolve().parent / "data" / "autoplay"
+            hint_proc = getattr(self, "_hint_engine_proc", None)
+            active = []
+            if self.running:
+                active.append((root, os.getpid()))
+            if hint_proc is not None and hint_proc.poll() is None:
+                active.insert(0, (root / "hints", hint_proc.pid))
+            for directory, pid in active:
+                label_path = directory / "player_labels.json"
+                if label_path.exists():
+                    label = json.loads(label_path.read_text(encoding="utf-8"))
+                    opponent = label.get("opponent") or {}
+                    if label.get("pid") == pid and opponent.get("rating"):
+                        suffix = "?" if opponent.get("provisional") else ""
+                        return (f"Соперник: {opponent.get('name') or '—'} · "
+                                f"ELO на экране {opponent['rating']}{suffix}")
+        except (OSError, ValueError, TypeError):
+            pass
+        try:
             p = Path(__file__).resolve().parent / "data" / "autoplay" / "inner_elo.json"
             st = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
             live = (st or {}).get("live") or {}
@@ -1449,19 +1613,19 @@ class ScreenAutoLauncher:
 
     def _poll_elo(self):
         try:
-            p = Path(__file__).resolve().parent / "data" / "autoplay" / "inner_elo.json"
-            if p.exists():
-                st = json.loads(p.read_text(encoding="utf-8"))
+            from analysis.elo_summary import load_display_summary
+            st = load_display_summary(Path(__file__).resolve().parent / "data" / "autoplay")
+            if st:
                 r = float(st.get("rating", 1500.0))
-                g = int(st.get("games", 0) or 0)
-                w = int(st.get("wins", 0) or 0)
-                d = int(st.get("draws", 0) or 0)
-                l = int(st.get("losses", 0) or 0)
+                g = int(st.get("total_games", st.get("games", 0)) or 0)
+                w = int(st.get("total_wins", st.get("wins", 0)) or 0)
+                d = int(st.get("total_draws", st.get("draws", 0)) or 0)
+                l = int(st.get("total_losses", st.get("losses", 0)) or 0)
                 dl = float(st.get("last_delta", 0.0) or 0.0)
                 lr = str(st.get("last_result") or "—")
                 ds = f"{dl:+.1f}" if dl else "±0"
                 self.elo_main_var.set(
-                    f"ELO: {r:.1f} ({ds} за {lr}) | Партий: {g} "
+                    f"ELO авто: {r:.1f} ({ds} за {lr}) | Всего партий: {g} "
                     f"({w}W-{d}D-{l}L)")
                 live = st.get("live") or {}
                 live_text = self._live_opponent_strength_text()
@@ -1524,6 +1688,8 @@ class ScreenAutoLauncher:
         hint = re.match(r"\[hint\] ([a-h][1-8][a-h][1-8][qrbn]?) .*depth=(\d+)", payload)
         if hint:
             compact = f"Подсказка: {hint.group(1)} · глубина {hint.group(2)}"
+        elif payload.startswith("[move-review] "):
+            compact = "Судья · " + payload[len("[move-review] "):][:220]
         elif payload.startswith("[hint] ты сыграл "):
             move = payload.split()[3]
             compact = f"Твой ход принят: {move}"
@@ -1831,7 +1997,103 @@ class ScreenAutoLauncher:
     def _selected_model_spec(self):
         return getattr(self, "_model_specs", {}).get(self.model_var.get().strip())
 
+    def open_game_review(self):
+        if getattr(self, "_game_report_running", False):
+            messagebox.showinfo("Разбор партии", "Разбор уже выполняется.")
+            return
+        executable = self._find_stockfish_exe()
+        if not executable:
+            messagebox.showerror("Разбор партии", "Stockfish не найден.")
+            return
+        root = Path(__file__).resolve().parent
+        folders = (root / "data" / "game_library" / "games",
+                   root / "data" / "autoplay" / "hints" / "game_library" / "games")
+        candidates = [p for folder in folders if folder.is_dir() for p in folder.glob("*.json")]
+        initial = max(candidates, key=lambda p: p.stat().st_mtime).parent if candidates else root
+        source = filedialog.askopenfilename(
+            title="Выберите запись партии", initialdir=str(initial),
+            filetypes=[("Записи партий", "*.json *.pgn"), ("Все файлы", "*.*")])
+        if not source:
+            return
+        game_source = source
+        if Path(source).suffix.lower() == ".json":
+            try:
+                archive = json.loads(Path(source).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                archive = None
+            if isinstance(archive, list):
+                games = [g for g in archive if isinstance(g, dict) and g.get("moves")]
+                games.sort(key=lambda g: float(g.get("started_epoch") or 0), reverse=True)
+                if not games:
+                    messagebox.showinfo("Разбор партии", "В архиве пока нет записей с ходами.")
+                    return
+                dialog = tk.Toplevel(self.root)
+                dialog.title("Выберите партию")
+                dialog.geometry("620x430")
+                dialog.transient(self.root)
+                dialog.grab_set()
+                ttk.Label(dialog, text="Партии сохранены отдельно для каждого режима").pack(
+                    anchor="w", padx=12, pady=(12, 6))
+                listing = tk.Listbox(dialog, height=16, exportselection=False)
+                listing.pack(fill="both", expand=True, padx=12)
+                for game in games:
+                    listing.insert(
+                        "end", f"{game.get('started_local', '—')} · "
+                        f"{game.get('status', '?')} · {len(game.get('moves', []))} ходов · "
+                        f"{game.get('result', '*')}")
+                listing.selection_set(0)
+                selected = []
+                actions = ttk.Frame(dialog)
+                actions.pack(fill="x", padx=12, pady=12)
+                def choose_game():
+                    current = listing.curselection()
+                    if current:
+                        selected.append(games[current[0]])
+                    dialog.destroy()
+                ttk.Button(actions, text="Разобрать", command=choose_game).pack(side="right")
+                ttk.Button(actions, text="Отмена", command=dialog.destroy).pack(
+                    side="right", padx=(0, 8))
+                listing.bind("<Double-Button-1>", lambda _event: choose_game())
+                self.root.wait_window(dialog)
+                if not selected:
+                    return
+                game_source = selected[0]
+        destination = filedialog.asksaveasfilename(
+            title="Сохранить разбор", initialfile=Path(source).stem + "_review.html",
+            defaultextension=".html", filetypes=[("HTML", "*.html")])
+        if not destination:
+            return
+        self._game_report_running = True
+        self._review_status.set("Разбор партии · запуск")
+
+        def run():
+            try:
+                from analysis.game_report import analyse_game
+                def progress(current, total):
+                    self.root.after(0, self._review_status.set, f"Разбор · {current}/{total}")
+                output = analyse_game(game_source, executable, destination, progress)
+                self.root.after(0, self._game_report_done, str(output), None)
+            except Exception as exc:
+                self.root.after(0, self._game_report_done, None, str(exc))
+
+        threading.Thread(target=run, name="game-report", daemon=True).start()
+
+    def _game_report_done(self, output, error):
+        self._game_report_running = False
+        self._review_status.set("Разбор завершён" if output else "Разбор не завершён")
+        if error:
+            messagebox.showerror("Разбор партии", error)
+        elif output:
+            import webbrowser
+            webbrowser.open(Path(output).resolve().as_uri())
+
     def _find_stockfish_exe(self):
+        configured = os.environ.get("CHESS_STOCKFISH_PATH", "").strip()
+        if configured and Path(configured).expanduser().is_file():
+            return str(Path(configured).expanduser().resolve())
+        found = shutil.which("stockfish")
+        if found:
+            return found
         root_dir = Path(__file__).resolve().parent
         candidates = []
         for base in (root_dir / "stockfish", root_dir):
@@ -2081,15 +2343,11 @@ class ScreenAutoLauncher:
                 lo = self.depth_lo_var.get()
                 hi = self.depth_hi_var.get()
                 self.status.set(
-                    f"Авто-глубина {lo}–{hi}: движок углубляется в этом "
-                    "диапазоне, бюджет времени растёт с глубиной"
-                    + ("; используется ваш ручной бюджет времени."
-                       if manual_budget else "."))
+                    f"Авто-глубина {lo}–{hi} · "
+                    + (f"бюджет {self.movetime_var.get()} мс"
+                       if manual_budget else "автоматический бюджет"))
             elif mode == "smart":
-                self.status.set(
-                    "Умный режим: движок сам выбирает глубину и бюджет, "
-                    "они согласованы; потолок времени — 3 с, но тратится "
-                    "не всегда, а по тактике позиции.")
+                self.status.set("Умный режим · глубина и время выбираются автоматически")
             elif adaptive:
                 self.status.set("Адаптивный режим.")
             else:
@@ -2585,6 +2843,218 @@ class ScreenAutoLauncher:
                 f"[launcher] {run_mode} exited with rc={rc}; "
                 "no other mode was started automatically")
 
+    def refresh_player_style(self):
+        try:
+            from analysis.player_style import analyze_player_style
+            directory = Path(__file__).resolve().parent / "data" / "game_library" / "games"
+            profile = analyze_player_style(directory)
+            self._player_style_title.set("Ваш стиль: " + profile["title"])
+            self._player_style_evidence.set(profile["evidence"])
+            self._player_style_share = profile["share"]
+        except Exception as exc:
+            self._player_style_title.set("Стиль пока не определён")
+            self._player_style_evidence.set(f"Не удалось прочитать архив партий: {type(exc).__name__}")
+            self._player_style_share = ""
+
+    def copy_player_style(self):
+        text = str(getattr(self, "_player_style_share", "") or "")
+        if not text:
+            self.refresh_player_style()
+            text = str(getattr(self, "_player_style_share", "") or "")
+        if not text:
+            self.status.set("Профиль стиля пока нельзя скопировать: недостаточно данных.")
+            return
+        try:
+            copy_text(self.root, text)
+            self.status.set("Профиль стиля скопирован — можно прислать его для разбора.")
+        except Exception as exc:
+            self.status.set(f"Не удалось скопировать профиль стиля: {type(exc).__name__}")
+
+    def toggle_move_review(self):
+        from analysis.move_reviewer import MoveReviewer
+
+        if self._review_session is not None:
+            self._stop_move_review()
+            return
+        configured = os.environ.get("CHESS_STOCKFISH_PATH", "").strip()
+        stockfish = (configured or shutil.which("stockfish") or self._find_stockfish_exe())
+        if not stockfish or not Path(stockfish).is_file():
+            self._review_status.set("Укажите Stockfish через CHESS_STOCKFISH_PATH")
+            return
+        review_path = (Path(__file__).resolve().parent / "data" / "autoplay"
+                       / f"review_{os.getpid()}_{time.time_ns()}.json")
+        reviewer = MoveReviewer(stockfish, overlay_path=review_path)
+        self._review_overlay_proc = None
+        try:
+            env = dict(os.environ, CHESS_REVIEW_FILE=str(review_path))
+            overlay = Path(__file__).resolve().parent / "gui" / "hint_overlay.py"
+            self._review_overlay_proc = subprocess.Popen(
+                [sys.executable, str(overlay), "--review"], env=env,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except OSError as exc:
+            self._worker_log(f"[move-review] overlay unavailable: {exc}")
+        self._review_session = reviewer
+        self._review_done = False
+        stop = self._review_stop = threading.Event()
+        side = str(self.side_var.get() or "auto")
+        self._review_latest.set("— / 10")
+        self._review_detail.set("")
+        self._review_line.set("")
+        self._review_items.clear()
+        self._review_history.delete(0, "end")
+        self._review_status.set("Ищу доску…")
+        self._review_button.configure(text="Остановить судью")
+        self._sync_hint_controls()
+
+        def track_board():
+            last_status = None
+            player = None
+
+            def review_log(message):
+                nonlocal last_status
+                status = None
+                if message.endswith("[move-review] syncing live position"):
+                    status = "Доска найдена · распознаю текущую позицию…"
+                elif message.endswith("[move-review] board ready") or (
+                        "[screen] Окно с доской активно" in message):
+                    color = {"white": "белые", "black": "чёрные"}.get(player.side, "обе стороны")
+                    status = f"Жду ваш ход · {color}"
+                elif "[screen] Пауза:" in message:
+                    status = "Пауза · вернитесь к окну с доской"
+                elif "[screen-first] REJECT" in message:
+                    status = "Сверяю позицию · ожидаю подтверждения доски"
+                elif "[board] detected" in message:
+                    status = "Доска найдена · синхронизация…"
+                if status is not None and status != last_status:
+                    last_status = status
+                    reviewer.results.put(status)
+                    try:
+                        board_box = (player._input_board_box()
+                                     if player is not None else None)
+                        reviewer.publish_status(
+                            status, board_box=board_box,
+                            flipped=bool(player.flipped) if player is not None else False)
+                    except Exception as exc:
+                        self._worker_log(
+                            f"[move-review] overlay status update failed: "
+                            f"{type(exc).__name__}: {exc}")
+                    self._worker_log(f"[move-review] {status}")
+            try:
+                player = ScreenAutoPlayer(
+                    side=side, engine_mode="stockfish", stockfish_path=stockfish,
+                    auto_new_game=False, idle_mouse=False, ollama_mode="off",
+                    control_window_topmost=False, move_review=reviewer, log=review_log)
+                self._review_player = player
+                if stop.is_set():
+                    player.stop_event.set()
+                result = player.run()
+                if result:
+                    reviewer.results.put("Наблюдение остановилось. Проверьте видимость доски.")
+            except Exception as exc:
+                reviewer.results.put(f"Наблюдение · {exc}")
+            finally:
+                self._review_player = None
+                self.root.after(0, self.refresh_player_style)
+                reviewer.finish()
+
+        self._review_thread = threading.Thread(
+            target=track_board, daemon=True, name="move-review-screen")
+        self._review_thread.start()
+        self.root.after(100, self._poll_move_review)
+
+    def _stop_review_overlay(self):
+        proc = getattr(self, "_review_overlay_proc", None)
+        self._review_overlay_proc = None
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                try:
+                    proc.kill()
+                    proc.wait(timeout=1.0)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+            except OSError:
+                pass
+
+    def _stop_move_review(self):
+        if getattr(self, "_review_session", None) is None:
+            self._stop_review_overlay()
+            return
+        self._review_stop.set()
+        self._review_session.close()
+        self._stop_review_overlay()
+        player = self._review_player
+        if player is not None:
+            player.stop_event.set()
+        self._review_button.configure(text="Останавливаю…", state="disabled")
+
+    def _poll_move_review(self):
+        reviewer = self._review_session
+        if reviewer is None:
+            return
+        while True:
+            try:
+                item = reviewer.results.get_nowait()
+            except queue.Empty:
+                break
+            if item is None:
+                self._review_done = True
+            elif isinstance(item, str):
+                self._review_status.set(item)
+                if item.startswith("Отчёт судьи сохранён:"):
+                    report = Path(item.partition(":")[2].strip())
+                    if report.is_file():
+                        self._review_last_report = report
+                        self._review_report_button.configure(state="normal")
+            elif not self._review_stop.is_set():
+                rating = f"{item.rating}/10 · {item.category}"
+                self._worker_log(f"[move-review] {item.move} · {rating} · {item.detail}"
+                                 + (f" · {item.better_line}" if item.better_line else ""))
+                self._review_items.insert(0, item)
+                self._review_history.insert(0, f"{item.move}    {rating}")
+                self._review_history.selection_clear(0, "end")
+                self._review_history.selection_set(0)
+                self._review_history.see(0)
+                self._show_review_selection()
+                if self._review_status.get().startswith(("Stockfish", "Считаю")):
+                    self._review_status.set("Ход оценён · жду следующий")
+        if self._review_done or self._review_stop.is_set():
+            if self._review_thread.is_alive():
+                if self._review_player is not None:
+                    self._review_player.stop_event.set()
+            else:
+                if self._review_stop.is_set():
+                    self._review_status.set("Судья остановлен")
+                elif not self._review_status.get().startswith(("Stockfish", "Наблюдение")):
+                    self._review_status.set("Наблюдение завершено")
+                reviewer.close()
+                self._stop_review_overlay()
+                self._review_session = None
+                self._review_button.configure(text="Запустить судью", state="normal")
+                self._sync_hint_controls()
+                return
+        self.root.after(100, self._poll_move_review)
+
+    def _open_live_review_report(self):
+        report = getattr(self, "_review_last_report", None)
+        if report is None or not Path(report).is_file():
+            self._review_status.set("HTML-разбор ещё не создан")
+            self._review_report_button.configure(state="disabled")
+            return
+        import webbrowser
+        webbrowser.open(Path(report).resolve().as_uri())
+
+    def _show_review_selection(self, _event=None):
+        selection = self._review_history.curselection()
+        if selection:
+            item = self._review_items[selection[0]]
+            self._review_latest.set(f"{item.rating}/10 · {item.category}")
+            self._review_detail.set(f"{item.move} · {item.detail}")
+            self._review_line.set(f"Вариант Stockfish · {item.better_line}"
+                                  if item.better_line else "Сыгран первый вариант Stockfish")
+
     def start_hints(self):
         if self._hint_engine_alive():
             stopped = self._stop_hint_engine()
@@ -3051,7 +3521,8 @@ class ScreenAutoLauncher:
             self.status.set("Движок подсказок работает; оверлей повторит запуск через 5 секунд.")
 
     def _sync_hint_controls(self):
-        active = bool(self.running or self._hint_engine_alive())
+        active = bool(self.running or self._hint_engine_alive()
+                      or getattr(self, "_review_session", None))
         try:
             self.hint_btn.config(
                 state="normal",
@@ -3068,7 +3539,7 @@ class ScreenAutoLauncher:
         try:
             self._stop_hint_overlay()
             root = Path(__file__).resolve().parent
-            ov = root / "hint_overlay.py"
+            ov = root / "gui" / "hint_overlay.py"
             if not ov.exists():
                 self._worker_log("[launcher-error] hint_overlay.py not found")
                 return False
@@ -3125,6 +3596,8 @@ class ScreenAutoLauncher:
             self._vision_debug_window = None
         try:
             window = tk.Toplevel(self.root)
+            apply_desktop_theme(window)
+            use_dark_caption(window)
             window.title("VISION DEBUG — Screen Recognition")
             window.geometry("1160x880")
             window.minsize(760, 600)
@@ -3133,10 +3606,12 @@ class ScreenAutoLauncher:
             window.lift()
             ttk.Label(window, text="Live screen capture with board grid and per-square recognition",
                       font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=8, pady=(8, 3))
-            self._vision_debug_image = ttk.Label(window, anchor="center")
+            self._vision_debug_image = ttk.Label(
+                window, anchor="center", background="#151515", foreground="#aaa69e")
             self._vision_debug_image.pack(fill="both", expand=True, padx=8, pady=4)
             self._vision_debug_info = scrolledtext.ScrolledText(
                 window, height=14, wrap="none", font=("Consolas", 9), state="disabled")
+            style_scrolled_text(self._vision_debug_info)
             self._vision_debug_info.pack(fill="x", padx=8, pady=(2, 8))
             self._vision_debug_window = window
             player = getattr(self, "player", None)
@@ -3160,7 +3635,8 @@ class ScreenAutoLauncher:
             if not isinstance(snapshot, dict):
                 self._vision_debug_image.configure(
                     image="", text="Waiting for a fresh screen frame…",
-                    font=("Segoe UI", 14), foreground="#555")
+                    font=("Segoe UI", 14), foreground="#aaa69e",
+                    background="#151515")
                 self._vision_debug_photo = None
                 self._set_vision_debug_text(
                     "Source: screen capture\n"
@@ -3308,7 +3784,10 @@ class ScreenAutoLauncher:
             pass
         try:
             win = tk.Toplevel(self.root)
+            apply_desktop_theme(win)
+            use_dark_caption(win)
             win.title("Внутренняя доска — REAL vs INTERNAL")
+            win.configure(background="#151515")
             win.geometry("560x860")
             if not hasattr(self, "_board_flip_view"):
                 self._board_flip_view = False
@@ -3316,8 +3795,8 @@ class ScreenAutoLauncher:
             top.pack(fill="x", padx=8, pady=4)
             ttk.Button(top, text="Перевернуть", command=self._board_flip_toggle).pack(side="left")
             ttk.Button(top, text="Закрыть", command=self.toggle_board_window).pack(side="right")
-            canvas = tk.Canvas(win, width=480, height=480, highlightthickness=1,
-                               highlightbackground="#555")
+            canvas = tk.Canvas(win, width=480, height=480, background="#151515",
+                               highlightthickness=1, highlightbackground="#383838")
             canvas.pack(padx=8, pady=4)
             self._board_canvas = canvas
             names = ("move", "turn", "fen", "sync", "rev", "div", "check",
@@ -3329,7 +3808,7 @@ class ScreenAutoLauncher:
                 vars_[key] = var
                 row = ttk.Frame(win)
                 row.pack(fill="x", padx=8, pady=1)
-                ttk.Label(row, text=key + ":", width=7, foreground="#555").pack(side="left")
+                ttk.Label(row, text=key + ":", width=7, foreground="#aaa69e").pack(side="left")
                 ttk.Label(row, textvariable=var, anchor="w", justify="left",
                           wraplength=460, font=("Consolas", 9)).pack(side="left", fill="x", expand=True)
             self._board_win = win
@@ -3462,6 +3941,22 @@ class ScreenAutoLauncher:
             except Exception:
                 return
             import chess as _ch
+            if not str(board_fen or "").strip():
+                size = max(200, min(int(canvas.winfo_width() or 480),
+                                    int(canvas.winfo_height() or 480)))
+                canvas.delete("all")
+                cell = size / 8.0
+                for rank in range(8):
+                    for file in range(8):
+                        x0, y0 = file * cell, rank * cell
+                        fill = "#d5bd91" if (rank + file) % 2 else "#76573f"
+                        canvas.create_rectangle(x0, y0, x0 + cell, y0 + cell,
+                                                fill=fill, outline="")
+                canvas.create_text(size / 2, size / 2,
+                                   text="Нет подтверждённой позиции",
+                                   fill="#efede8", font=("Segoe UI", 13, "bold"),
+                                   justify="center")
+                return
             board = _ch.Board(board_fen)
             glyphs = {"K": "♚", "Q": "♛", "R": "♜", "B": "♝", "N": "♞", "P": "♟",
                       "k": "♚", "q": "♛", "r": "♜", "b": "♝", "n": "♞", "p": "♟"}
@@ -3495,7 +3990,7 @@ class ScreenAutoLauncher:
                     disp_file = file if not flipped else 7 - file
                     x0, y0 = disp_file * sq, disp_rank * sq
                     light = (rank + file) % 2 == 1
-                    fill = "#F0D9B5" if light else "#B58863"
+                    fill = "#d5bd91" if light else "#76573f"
                     canvas.create_rectangle(x0, y0, x0 + sq, y0 + sq,
                                             fill=fill, outline="")
                     sqid = _ch.square(file, rank)
@@ -3526,15 +4021,15 @@ class ScreenAutoLauncher:
                 files = "abcdefgh" if not flipped else "hgfedcba"
                 for i, ch in enumerate(files):
                     canvas.create_text(i * sq + 6, size - 8, text=ch,
-                                       font=("Consolas", 8), fill="#333333")
+                                       font=("Consolas", 8), fill="#aaa69e")
                     canvas.create_text(i * sq + 6, 8, text=ch,
-                                       font=("Consolas", 8), fill="#333333")
+                                       font=("Consolas", 8), fill="#aaa69e")
                 ranks = "87654321" if not flipped else "12345678"
                 for i, ch in enumerate(ranks):
                     canvas.create_text(8, i * sq + 6, text=ch,
-                                       font=("Consolas", 8), fill="#333333")
+                                       font=("Consolas", 8), fill="#aaa69e")
                     canvas.create_text(size - 8, i * sq + 6, text=ch,
-                                       font=("Consolas", 8), fill="#333333")
+                                       font=("Consolas", 8), fill="#aaa69e")
             except Exception:
                 pass
         except Exception:
@@ -3755,6 +4250,7 @@ class ScreenAutoLauncher:
             pass
 
     def stop(self):
+        self._stop_move_review()
         hint_was_active = self._hint_engine_alive()
         self._hard_stop_player("Stop")
         hint_stopped = self._stop_hint_engine()
@@ -3826,7 +4322,7 @@ class ScreenAutoLauncher:
         try:
             import sys as _sys
             root = Path(__file__).resolve().parent
-            srv = root / "chess_vision_server.py"
+            srv = root / "tools" / "chess_vision_server.py"
             if not srv.exists():
                 return False, "chess_vision_server.py not found"
             env = dict(os.environ)
@@ -3835,19 +4331,21 @@ class ScreenAutoLauncher:
                 creation = subprocess.CREATE_NO_WINDOW
             except Exception:
                 creation = 0
+            _vlog_path = root / "logs" / "autoplay" / "vision_server.log"
             try:
-                _vlogdir = root / "logs" / "autoplay"
-                _vlogdir.mkdir(parents=True, exist_ok=True)
-                _vlog = open(_vlogdir / "vision_server.log", "ab")
+                _vlog_path.parent.mkdir(parents=True, exist_ok=True)
+                _vlog = open(_vlog_path, "ab")
             except Exception:
                 _vlog = None
             proc = subprocess.Popen(
-                [_sys.executable or "python", str(srv),
+                [_sys.executable or "python", "-m", "tools.chess_vision_server",
                  "--port", str(self._vision_port()),
                  "--key", str(env.get("CHESS_VISION_KEY", "chess_secret_2024"))],
                 cwd=str(root), env=env,
                 stdout=_vlog, stderr=subprocess.STDOUT,
                 creationflags=creation)
+            if _vlog is not None:
+                _vlog.close()
             self.vision_proc = proc
             for _ in range(20):
                 time.sleep(0.25)
@@ -3855,7 +4353,17 @@ class ScreenAutoLauncher:
                     return True, f"started pid={proc.pid}"
                 try:
                     if proc.poll() is not None:
-                        return False, f"server exited code={proc.poll()}"
+                        detail = f"server exited code={proc.poll()}"
+                        try:
+                            lines = _vlog_path.read_text(
+                                encoding="utf-8", errors="replace").splitlines()
+                            useful = [line for line in lines[-30:]
+                                      if line.strip()]
+                            if useful:
+                                detail += "; " + " | ".join(useful[-4:])[-900:]
+                        except Exception:
+                            pass
+                        return False, detail
                 except Exception:
                     pass
             return False, "server did not open the port in 5s"
@@ -3893,6 +4401,8 @@ class ScreenAutoLauncher:
         self._stop_from_ctrl_c()
 
     def on_close(self):
+        self._stop_move_review()
+        self._stop_review_overlay()
         try:
             self._save_launcher_settings()
         except Exception:
