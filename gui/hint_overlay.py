@@ -433,6 +433,35 @@ class Overlay:
         # Main best-move arrow on top.
         self._arrow(c, x1, y1, x2, y2, w, move_color, outline="black")
 
+    @staticmethod
+    def _board_visible(h):
+        try:
+            hwnd = int(h.get("board_hwnd") or 0)
+        except (AttributeError, TypeError, ValueError):
+            return True
+        if hwnd <= 0 or os.name != "nt":
+            return True
+        try:
+            import ctypes
+            from ctypes import wintypes
+            user32 = ctypes.windll.user32
+            handle = wintypes.HWND(hwnd)
+            if not user32.IsWindow(handle) or not user32.IsWindowVisible(handle):
+                return False
+            if user32.IsIconic(handle):
+                return False
+            rect = wintypes.RECT()
+            if not user32.GetWindowRect(handle, ctypes.byref(rect)):
+                return True
+            left = user32.GetSystemMetrics(76)
+            top = user32.GetSystemMetrics(77)
+            right = left + user32.GetSystemMetrics(78)
+            bottom = top + user32.GetSystemMetrics(79)
+            return bool(rect.right > left and rect.left < right
+                        and rect.bottom > top and rect.top < bottom)
+        except (AttributeError, OSError):
+            return True
+
     def _tick(self):
         if not self._parent_is_alive():
             self._close_parent_handle()
@@ -443,6 +472,8 @@ class Overlay:
             return
         try:
             h = self._read_hint()
+            if h and not self._board_visible(h):
+                h = None
             visibility_check = getattr(self, "_review_board_visible", None)
             if (h and h.get("kind") in ("review", "review_status")
                     and callable(visibility_check)
