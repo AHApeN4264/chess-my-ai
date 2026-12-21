@@ -60,7 +60,7 @@ def make_click_through(hwnd):
         return False
 
 
-def _board_window_visible(hwnd):
+def _board_window_visible(hwnd, visible_region=None):
     if not hwnd or os.name != "nt":
         return True
     try:
@@ -85,6 +85,18 @@ def _board_window_visible(hwnd):
         board_rect = wintypes.RECT()
         if not user32.GetWindowRect(handle, ctypes.byref(board_rect)):
             return True
+        try:
+            region = [int(value) for value in visible_region]
+            if len(region) == 4:
+                left, top, right, bottom = region
+                if (right > left and bottom > top
+                        and right > board_rect.left
+                        and left < board_rect.right
+                        and bottom > board_rect.top
+                        and top < board_rect.bottom):
+                    board_rect = wintypes.RECT(left, top, right, bottom)
+        except (TypeError, ValueError):
+            pass
         virtual_left = user32.GetSystemMetrics(76)
         virtual_top = user32.GetSystemMetrics(77)
         virtual_right = virtual_left + user32.GetSystemMetrics(78)
@@ -559,7 +571,7 @@ class Overlay:
             return True
         if hwnd <= 0 or os.name != "nt":
             return True
-        return _board_window_visible(hwnd)
+        return _board_window_visible(hwnd, h.get("board"))
 
     def _tick(self):
         if not self._parent_is_alive():
@@ -666,7 +678,7 @@ class ReviewOverlay(Overlay):
             return True
         if hwnd <= 0 or os.name != "nt":
             return True
-        return _board_window_visible(hwnd)
+        return _board_window_visible(hwnd, h.get("board"))
 
     def _draw(self, h):
         self.canvas.delete("all")
