@@ -14468,40 +14468,10 @@ class RealtimeController:
 
     def _handle_hint_turn_sync_request(self):
         player = self.player
-        consume = getattr(player, "_consume_hint_turn_sync_request", None)
-        if not getattr(player, "hint_mode", False) or not callable(consume):
+        process = getattr(player, "_process_hint_turn_sync_request", None)
+        if not getattr(player, "hint_mode", False) or not callable(process):
             return False
-        request = consume()
-        if not request:
-            return False
-        publish = getattr(player, "_publish_hint_sync_result", None)
-
-        def reply(status):
-            if isinstance(request, dict) and callable(publish):
-                publish(request, status)
-
-        reply("checking")
-        try:
-            self.broker.request_full_frame()
-            player._force_fresh_search = True
-            if not player._resync_or_halt("manual-own-turn-request"):
-                reply("unconfirmed_position" if not player.stop_event.is_set() else "error")
-                player.log("[hint-sync] live-board resync not confirmed; retaining confirmed turn")
-                return True
-            ownership = player.turn_ownership()
-            if getattr(player, "_turn_uncertain", False) or ownership.get("expect") == "HOLD_RESYNC":
-                reply("unconfirmed_turn")
-                player.log("[hint-sync] position recovered but turn ownership not confirmed")
-            elif ownership.get("our_turn"):
-                reply("confirmed")
-                player.log("[hint-sync] live position confirmed on our turn; starting a fresh hint search")
-            else:
-                reply("opponent_turn")
-                player.log("[hint-sync] live position confirmed; opponent still owns the turn")
-        except Exception as exc:
-            reply("error")
-            player.log(f"[hint-sync] manual synchronization failed: {type(exc).__name__}")
-        return True
+        return bool(process(self.broker))
 
     def run(self):
         player = self.player
@@ -21687,7 +21657,7 @@ class ScreenAutoPlayer:
                     "reason": "tiny-crop",
                 }
 
-            patches = []
+            patch_medians = []
             for yy0, yy1 in (
                     (0.07, 0.19),
                     (0.81, 0.93)):
@@ -21710,17 +21680,19 @@ class ScreenAutoPlayer:
                         else:
                             p = p.reshape(-1)
                     if getattr(p, "size", 0):
-                        patches.append(p)
-            if not patches:
+                        patch_medians.append(float(np.median(p)))
+            if not patch_medians:
                 return None, {
                     "available": False,
                     "reason":
                         "no-background-patches",
                 }
 
-            bg = float(
-                np.median(
-                    np.concatenate(patches)))
+            # Upper median of the per-patch medians: an overlapping app
+            # window can cover one side (two of four patches) of an edge
+            # file without dragging the square background toward black.
+            patch_medians.sort()
+            bg = float(patch_medians[len(patch_medians) // 2])
 
             _cy0 = int(h * 0.14)
             _cy1 = max(int(h * 0.14) + 1, int(h * 0.88))
@@ -21761,24 +21733,51 @@ class ScreenAutoPlayer:
                     34.0,
                     abs(bg - 127.5) * 0.08
                     + 24.0))
-            hi = min(253.0, bg + delta)
             lo = max(2.0, bg - delta)
+            # Cream/white fills are bright in absolute terms on dark
+            # themes, while on light themes they sit just above the
+            # square. The 190 floor keeps dark-square texture out of the
+            # bright vote; the relative delta separates a light square
+            # (233) from a white piece fill (245+).
+            fill_delta = max(
+                4.0,
+                min(
+                    9.0,
+                    (249.0 - bg) * 0.55))
+            hi_fill = min(
+                254.0,
+                max(
+                    190.0,
+                    bg + fill_delta))
 
             bright = float(
-                np.mean(centre >= hi))
+                np.mean(centre >= hi_fill))
             dark = float(
                 np.mean(centre <= lo))
             foreground = bright + dark
             signal = bright - dark
 
-            if core.size:
+            _core_area = max(
+                1, (_qy1 - _qy0) * (_qx1 - _qx0))
+            if (
+                core.size >= 50 and
+                core.size >= int(_core_area * 0.5)
+            ):
                 core_bright = float(
-                    np.mean(core >= hi))
+                    np.mean(core >= hi_fill))
                 core_dark = float(
                     np.mean(core <= lo))
+                _core_ok = True
             else:
-                core_bright = 0.0
-                core_dark = 0.0
+                # The overlay mask ate most of the compact core; fall
+                # back to the wider centre for this crop.
+                core_bright = bright
+                core_dark = dark
+                _core_ok = False
+
+            core_foreground = core_bright + core_dark
+            core_share = core_bright / max(
+                0.001, core_foreground)
 
             p10 = float(
                 np.percentile(centre, 10))
@@ -21803,7 +21802,7 @@ class ScreenAutoPlayer:
 
             ev = {
                 "available": True,
-                "method": "absolute-luminance-v2",
+                "method": "core-relative-luminance-v3",
                 "bg": round(bg, 3),
                 "bright_frac":
                     round(bright, 5),
@@ -21813,9 +21812,15 @@ class ScreenAutoPlayer:
                     round(core_bright, 5),
                 "core_dark_frac":
                     round(core_dark, 5),
+                "core_foreground":
+                    round(core_foreground, 5),
+                "core_share":
+                    round(core_share, 5),
                 "signal": round(signal, 5),
                 "foreground":
                     round(foreground, 5),
+                "fill_threshold":
+                    round(hi_fill, 2),
                 "p10": round(p10, 2),
                 "p50": round(p50, 2),
                 "p90": round(p90, 2),
@@ -21825,84 +21830,67 @@ class ScreenAutoPlayer:
                 "overlay_frac": _ev_om_frac,
             }
 
-
-
-
-            if _soft_white:
-                ev["confidence"] = "soft-white"
-                ev["soft_white"] = True
-                return "white", ev
-
-            if foreground < 0.030:
+            # Empty squares stay within the background colour in the
+            # compact core. The wider centre may include a small strip of
+            # an overlapping window, so it is only a fallback here.
+            if (
+                (_core_ok and core_foreground < 0.030) or
+                (not _core_ok and foreground < 0.030)
+            ):
                 ev["confidence"] = "strong"
                 return "empty", ev
 
-            abs_signal = abs(signal)
-            dominant = max(bright, dark)
-            ratio = (
-                dominant /
-                max(
-                    0.001,
-                    min(bright, dark)
-                    + 0.010))
-
             side = None
             if (
-                signal >= 0.045 and
-                bright >= 0.060
+                core_bright >= 0.12 and
+                core_share >= 0.30
             ):
                 side = "white"
             elif (
-                signal <= -0.045 and
-                dark >= 0.060
+                core_dark >= 0.35 and
+                core_share <= 0.30
             ):
                 side = "black"
 
             if side is None:
+                if _soft_white:
+                    ev["confidence"] = "soft-white"
+                    ev["soft_white"] = True
+                    return "white", ev
                 ev["confidence"] = "weak"
                 ev["reason"] = (
                     "color-ambiguous")
                 return None, ev
 
-            strong = bool(
-                abs_signal >= 0.105 or
-                dominant >= 0.22 or
-                (
-                    abs_signal >= 0.075 and
-                    ratio >= 2.2
-                ))
-            good = bool(
-                abs_signal >= 0.050 and
-                dominant >= 0.075 and
-                ratio >= 1.35
-            )
+            if side == "white":
+                strong = bool(
+                    core_share >= 0.55 and
+                    core_foreground >= 0.30
+                )
+            else:
+                strong = bool(
+                    core_share <= 0.15 and
+                    core_foreground >= 0.55
+                )
             ev["confidence"] = (
-                "strong"
-                if strong else
-                "good"
-                if good else
-                "weak")
+                "strong" if strong else "good")
             ev["ratio"] = round(
-                float(ratio), 3)
+                float(core_share), 3)
 
 
                                                                              
 
             hard_white = bool(
-                bright >= 0.145 and
-                signal >= 0.080 and
-                core_bright >= 0.105 and
-                (
-                    dark <= 0.155 or
-                    bright >= dark * 1.65
-                )
+                core_bright >= 0.15 and
+                core_share >= 0.33 and
+                bright >= 0.08 and
+                core_dark <= 0.50
             )
             hard_black = bool(
-                dark >= 0.205 and
-                signal <= -0.165 and
-                core_dark >= 0.175 and
-                bright <= 0.025 and
-                core_bright <= 0.045
+                core_dark >= 0.40 and
+                core_share <= 0.12 and
+                bright <= 0.02 and
+                dark >= 0.20
             )
 
             if side == "white":
@@ -21915,7 +21903,7 @@ class ScreenAutoPlayer:
             return None, {
                 "available": False,
                 "method":
-                    "absolute-luminance-v2",
+                    "core-relative-luminance-v3",
                 "hard_color": False,
                 "error":
                     f"{type(exc).__name__}: "
@@ -22656,7 +22644,9 @@ class ScreenAutoPlayer:
             missing = 0
             identity_disagreements = 0
             color_disagreements = 0
+            color_resolved = 0
             disagreement_squares = []
+            color_resolved_squares = []
             excluded = {int(sq) for sq in (excluded_squares or ())}
 
             for sq in chess.SQUARES:
@@ -22699,9 +22689,44 @@ class ScreenAutoPlayer:
                         piece_alts[0])
                     gap = float(d) - best_d
 
+                    # Shape templates can rank the opposite-color twin
+                    # slightly closer (e.g. brown board queen outline).
+                    # When live luminance confidently proves the expected
+                    # color, this is a color decision already validated by
+                    # _candidate_color_identity_ok, not an identity error.
+                    resolved_by_color = False
                     if (
                         best_k != key and
-                        gap >= 3.0
+                        len(best_k) == 1 and
+                        len(key) == 1 and
+                        best_k.lower() == key.lower() and
+                        best_k.isupper() != key.isupper() and
+                        gap >= 2.5 and
+                        frame is not None
+                    ):
+                        try:
+                            side, sev = self._square_luminance_side_evidence(
+                                frame, sq)
+                            want_side = "white" if pc.color else "black"
+                            conf = str((sev or {}).get("confidence", ""))
+                            if side == want_side and conf in (
+                                    "strong", "good"):
+                                resolved_by_color = True
+                        except Exception:
+                            resolved_by_color = False
+                    if resolved_by_color:
+                        color_resolved += 1
+                        color_resolved_squares.append({
+                            "square": chess.square_name(sq),
+                            "expected": key,
+                            "template_best": best_k,
+                            "gap": round(gap, 3),
+                        })
+
+                    if (
+                        best_k != key and
+                        gap >= 3.0 and
+                        not resolved_by_color
                     ):
                         identity_disagreements += 1
                         disagreement_squares.append({
@@ -22717,7 +22742,8 @@ class ScreenAutoPlayer:
                         best_k != key and
                         best_k.isupper() !=
                         key.isupper() and
-                        gap >= 2.5
+                        gap >= 2.5 and
+                        not resolved_by_color
                     ):
                         color_disagreements += 1
 
@@ -22769,6 +22795,10 @@ class ScreenAutoPlayer:
                         identity_disagreements),
                 "color_disagreements":
                     int(color_disagreements),
+                "color_resolved":
+                    int(color_resolved),
+                "color_resolved_squares":
+                    color_resolved_squares[:10],
                 "disagreement_squares":
                     disagreement_squares[:10],
             }
@@ -29986,6 +30016,49 @@ class ScreenAutoPlayer:
         except OSError as exc:
             self.log(f"[hint-sync] cannot write response: {type(exc).__name__}")
 
+    def _process_hint_turn_sync_request(self, broker=None):
+        if not bool(getattr(self, "hint_mode", False)):
+            return False
+        now = time.monotonic()
+        if now < float(getattr(self, "_hint_sync_poll_due", 0.0) or 0.0):
+            return False
+        self._hint_sync_poll_due = now + 0.10
+        request = self._consume_hint_turn_sync_request()
+        if not request:
+            return False
+
+        def reply(status):
+            if isinstance(request, dict):
+                self._publish_hint_sync_result(request, status)
+
+        reply("checking")
+        try:
+            active_broker = broker or getattr(self, "_broker", None)
+            request_frame = getattr(active_broker, "request_full_frame", None)
+            if callable(request_frame):
+                request_frame()
+            self._force_fresh_search = True
+            if not self._resync_or_halt("manual-own-turn-request"):
+                stopped = bool(getattr(getattr(self, "stop_event", None), "is_set", lambda: False)())
+                reply("error" if stopped else "unconfirmed_position")
+                self.log("[hint-sync] live-board resync not confirmed; retaining confirmed turn")
+                return True
+            ownership = self.turn_ownership()
+            if (getattr(self, "_turn_uncertain", False)
+                    or ownership.get("expect") == "HOLD_RESYNC"):
+                reply("unconfirmed_turn")
+                self.log("[hint-sync] position recovered but turn ownership not confirmed")
+            elif ownership.get("our_turn"):
+                reply("confirmed")
+                self.log("[hint-sync] live position confirmed on our turn; starting a fresh hint search")
+            else:
+                reply("opponent_turn")
+                self.log("[hint-sync] live position confirmed; opponent still owns the turn")
+        except Exception as exc:
+            reply("error")
+            self.log(f"[hint-sync] manual synchronization failed: {type(exc).__name__}")
+        return True
+
     def _hint_square_xy(self, square):
         try:
             box = self._square_capture_box(square)
@@ -32369,6 +32442,18 @@ class ScreenAutoPlayer:
         pending["recognition_move"] = move
         if move is not None and move == previous_move:
             return move
+        if move is not None:
+            # First fresh frame for this reconstructed move: surface it as
+            # a fresh candidate (hits=1) without confirming it yet. The
+            # second fresh frame above returns it for adoption.
+            try:
+                pending["cand"] = move.uci()
+                pending["hits"] = 1
+                pending["cand_at"] = now
+                if capture_seq:
+                    pending["cand_cap"] = int(capture_seq)
+            except Exception:
+                pass
         return None
 
     @staticmethod
@@ -33264,10 +33349,15 @@ class ScreenAutoPlayer:
                 _stuck_age = now - float(pend.get("changed_since") or now)
                 castle_ambiguous = self._castling_alternative(base, smv) is not None
                 if castle_ambiguous or (smv is None and _stuck_age >= 0.65):
-                    recognized = self._hint_reconstruction_vote(
-                        base, frame, pend,
-                        int(cap_seq or getattr(self, "_capture_seq", 0) or 0),
-                        now, try_templates=castle_ambiguous)
+                    try:
+                        recognized = self._hint_reconstruction_vote(
+                            base, frame, pend,
+                            int(cap_seq or getattr(self, "_capture_seq", 0) or 0),
+                            now, try_templates=castle_ambiguous)
+                    except Exception as exc:
+                        self._diag_error(
+                            "hint", "reconstruction-vote", exc)
+                        recognized = None
                     if recognized is not None:
                         smv = recognized
                         sev = {"reason": "recognized-board-transition"}
@@ -33304,6 +33394,24 @@ class ScreenAutoPlayer:
                     if _stuck_age > 12.0 and not pend.get("resync_required_logged"):
                         try:
                             pend["resync_required_logged"] = True
+                        except Exception:
+                            pass
+                        try:
+                            self._hint_retire_arrow(force=True)
+                        except Exception:
+                            pass
+                        try:
+                            _hs = self._hint_session()
+                            _hs["arrow"] = False
+                            self._hint_transition(
+                                "RECOVERING", "stale-arrow-retired")
+                        except Exception:
+                            pass
+                        try:
+                            self._hint_write_status(
+                                "UNCERTAIN",
+                                stale_uci=pend.get("uci"),
+                                fen=pend.get("fen"))
                         except Exception:
                             pass
                         try:
@@ -33503,9 +33611,22 @@ class ScreenAutoPlayer:
                         return "waiting"
                 if smv is None or smv not in base.legal_moves:
                     try:
-                        pend["cand"], pend["hits"] = None, 0
+                        _keep_recon = False
+                        _rm_keep = pend.get("recognition_move")
+                        if (
+                            _rm_keep is not None and
+                            pend.get("recognition_frame") is frame and
+                            _rm_keep.uci() == str(pend.get("cand") or "") and
+                            int(pend.get("hits", 0) or 0) >= 1
+                        ):
+                            _keep_recon = True
+                        if not _keep_recon:
+                            pend["cand"], pend["hits"] = None, 0
                     except Exception:
-                        pass
+                        try:
+                            pend["cand"], pend["hits"] = None, 0
+                        except Exception:
+                            pass
 
 
                     try:
@@ -40188,6 +40309,8 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
             if self._manual_result_event.is_set():
                 return None
             if self._pause_background_board():
+                return None
+            if self._process_hint_turn_sync_request():
                 return None
             if getattr(self, "_turn_uncertain", False):
                 now = time.monotonic()
@@ -48758,6 +48881,8 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
         return None
 
     def _elo_data_dir(self):
+        if bool(getattr(self, "hint_mode", False)):
+            return self._runtime_data_dir()
         configured = os.environ.get("CHESS_ELO_DIR", "").strip()
         if not configured:
             return self._runtime_data_dir()
@@ -48789,7 +48914,7 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
             except Exception:
                 plies = 0
             library = getattr(self, "_library_game", None) or {}
-            game_key = f"screen:{self._game_id}:{int(getattr(self, '_series_game_index', 1) or 1)}"
+            game_key = f"screen:{getattr(self, '_game_id', '')}:{int(getattr(self, '_series_game_index', 1) or 1)}"
             if library.get("id"):
                 game_key = "library:" + str(library["id"])
             adapter = getattr(self, "_native_adapter_obj", None)
@@ -50858,6 +50983,8 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                     if getattr(self, "_board_window_paused", False):
                         if not self._resume_legacy_board_window():
                             self.stop_event.wait(0.25)
+                        continue
+                    if self._process_hint_turn_sync_request():
                         continue
                     self._log_health()
 
