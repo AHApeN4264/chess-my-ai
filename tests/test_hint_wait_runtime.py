@@ -2279,7 +2279,12 @@ class HintFreshProofTests(unittest.TestCase):
         player._get_current_sample = Mock(return_value={"e4": object()})
         player._baseline_available = Mock(return_value=True)
         player._set_state = Mock()
-        player._hint_pending = {"searched": True}
+        player._hint_pending = {
+            "searched": True,
+            "fen": player.board.fen(),
+            "uci": "e2e4",
+            "published": True,
+        }
         original = player.board.fen()
 
         with patch("screen_autoplay._board_window_in_background", return_value=True):
@@ -2287,6 +2292,8 @@ class HintFreshProofTests(unittest.TestCase):
             self.assertTrue(player._pause_background_board())
             self.assertFalse(player._hint_publish(chess.Move.from_uci("e2e4")))
         player._hint_retire_arrow.assert_called_once_with(force=True)
+        self.assertFalse(player._hint_pending["published"])
+        self.assertEqual(player._hint_pending["publish_retry_at"], 0.0)
         player._sf_ponder_stop_async.assert_called_once()
         self.assertEqual(player._hint_session()["state"], "PAUSED")
         player._fresh_board_from_screen.assert_not_called()
@@ -2298,8 +2305,9 @@ class HintFreshProofTests(unittest.TestCase):
             self.assertTrue(player._resume_legacy_board_window())
         self.assertFalse(player._board_window_paused)
         self.assertEqual(player._hint_session()["state"], "OBSERVING")
-        self.assertIsNone(player._hint_pending)
-        self.assertEqual(player._hint_retire_arrow.call_count, 2)
+        self.assertIsNotNone(player._hint_pending)
+        self.assertFalse(player._hint_pending["published"])
+        self.assertEqual(player._hint_retire_arrow.call_count, 1)
         self.assertEqual(player.board.fen(), original)
 
     def _player(self):
