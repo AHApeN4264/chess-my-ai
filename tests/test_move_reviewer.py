@@ -39,6 +39,32 @@ def test_confirmed_review_deduplicates_and_writes_report(tmp_path, monkeypatch):
     assert not path.exists()
 
 
+def test_overlay_visibility_survives_review_updates_and_hides_with_board(tmp_path):
+    path = tmp_path / 'overlay.json'
+    reviewer = MoveReviewer('unused', overlay_path=path)
+    try:
+        reviewer.publish_status('Жду ход', board_box=(10, 20, 810, 820),
+                                flipped=False, board_hwnd=4321)
+        initial = json.loads(path.read_text(encoding='utf-8'))
+        assert initial['visible'] is True
+        assert initial['board_hwnd'] == 4321
+        reviewer._latest = dict(kind='review', fen=chess.STARTING_FEN,
+                                played_uci='e2e4', best_uci='d2d4',
+                                rating=6, category='Good', detail='',
+                                better_line='')
+        reviewer.publish_status('', board_box=(10, 20, 810, 820),
+                                flipped=False)
+        updated = json.loads(path.read_text(encoding='utf-8'))
+        assert updated['board_hwnd'] == 4321
+        assert updated['visible'] is True
+        reviewer.publish_board_hidden()
+        hidden = json.loads(path.read_text(encoding='utf-8'))
+        assert hidden['visible'] is False
+        assert hidden['board_hwnd'] == 4321
+    finally:
+        reviewer.close()
+
+
 def test_mate_and_black_perspective():
     board = chess.Board()
     for san in ('f3', 'e5', 'g4'):
