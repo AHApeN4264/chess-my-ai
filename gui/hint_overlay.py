@@ -91,7 +91,59 @@ class Overlay:
         except Exception:
             r.destroy()
             raise
+        self._parent_handle = self._open_parent_handle()
         self._last_key = None
+
+    @staticmethod
+    def _open_parent_handle():
+        try:
+            parent_pid = int(os.environ.get("CHESS_OVERLAY_PARENT_PID", "0"))
+        except (TypeError, ValueError):
+            return None
+        if parent_pid <= 0 or os.name != "nt":
+            return None
+        try:
+            import ctypes
+            from ctypes import wintypes
+            kernel32 = ctypes.windll.kernel32
+            kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL,
+                                             wintypes.DWORD]
+            kernel32.OpenProcess.restype = wintypes.HANDLE
+            handle = kernel32.OpenProcess(0x00100000, False, parent_pid)
+            return handle or False
+        except (AttributeError, OSError):
+            return False
+
+    def _parent_is_alive(self):
+        handle = getattr(self, "_parent_handle", None)
+        if handle is None:
+            return True
+        if handle is False:
+            return False
+        try:
+            import ctypes
+            from ctypes import wintypes
+            kernel32 = ctypes.windll.kernel32
+            kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE,
+                                                     wintypes.DWORD]
+            kernel32.WaitForSingleObject.restype = wintypes.DWORD
+            return kernel32.WaitForSingleObject(handle, 0) == 0x102
+        except (AttributeError, OSError):
+            return False
+
+    def _close_parent_handle(self):
+        handle = getattr(self, "_parent_handle", None)
+        self._parent_handle = None
+        if handle not in (None, False):
+            try:
+                import ctypes
+                from ctypes import wintypes
+                kernel32 = ctypes.windll.kernel32
+                kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+                kernel32.CloseHandle.restype = wintypes.BOOL
+                kernel32.CloseHandle(handle)
+            except (AttributeError, OSError):
+                pass
 
     def _read_hint(self):
         try:
@@ -382,6 +434,13 @@ class Overlay:
         self._arrow(c, x1, y1, x2, y2, w, move_color, outline="black")
 
     def _tick(self):
+        if not self._parent_is_alive():
+            self._close_parent_handle()
+            try:
+                self.root.destroy()
+            except Exception:
+                pass
+            return
         try:
             h = self._read_hint()
             visibility_check = getattr(self, "_review_board_visible", None)
@@ -438,6 +497,8 @@ class Overlay:
             self.root.mainloop()
         except Exception as exc:
             print(f"[hint-overlay] exit: {exc}", flush=True)
+        finally:
+            self._close_parent_handle()
 
 
 class ReviewOverlay(Overlay):
