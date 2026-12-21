@@ -225,6 +225,19 @@ class TestScreenAuthority(unittest.TestCase):
         self.assertIsNotNone(reconstructed.board)
         self.assertEqual(reconstructed.board.turn, actual.turn)
 
+    def test_two_ply_live_catchup_preserves_confirmed_history(self):
+        trusted = chess.Board()
+        actual = trusted.copy(stack=True)
+        actual.push_uci("e2e4")
+        actual.push_uci("e7e5")
+        hinted = chess.Board(actual.fen())
+        accepted, reason = reconcile_reconstruction(
+            trusted, hinted, turn_is_hint=True)
+        self.assertEqual(reason, "legal-catchup:e2e4,e7e5")
+        self.assertEqual(accepted.fen(), actual.fen())
+        self.assertEqual([move.uci() for move in accepted.move_stack],
+                         ["e2e4", "e7e5"])
+
     def test_reference_position_preserves_piece_identity_and_rejects_wrong_move(self):
         fen = "r4rk1/ppp2pp1/5n1p/nP2R3/8/2q5/P2NQPPP/1RB3K1 b - - 0 1"
         expected = chess.Board(fen)
