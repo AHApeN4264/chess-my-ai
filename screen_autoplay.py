@@ -16309,6 +16309,13 @@ class ScreenAutoPlayer:
             if prev is not None and reports is not None:
                 reports.timing(f"state:{prev}", age * 1000.0)
             self.log(f"[state] {prev or 'INIT'} -> {state} previous_age={age:.3f}s")
+            if state == ScreenState.SEARCH_BOARD:
+                reviewer = getattr(self, "_move_review", None)
+                if reviewer is not None:
+                    try:
+                        reviewer.publish_board_hidden()
+                    except Exception:
+                        pass
             if state in (ScreenState.SYNC_POSITION, ScreenState.RESYNC):
                 try:
                     self._hint_retire_arrow()
