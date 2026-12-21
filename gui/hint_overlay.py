@@ -418,6 +418,24 @@ class Overlay:
         except (ValueError, TypeError):
             return []
 
+    @staticmethod
+    def _confidence_palette(h):
+        level = str(h.get("confidence_level") or "").strip().lower()
+        try:
+            confidence = float(h.get("confidence"))
+        except (TypeError, ValueError):
+            confidence = None
+        confident = (
+            level in ("confident", "high", "engine", "verified")
+            or (confidence is not None and confidence >= 0.75)
+            or (not level and confidence is None
+                and not bool(h.get("provisional"))))
+        if bool(h.get("provisional") or h.get("prediction_provisional")):
+            confident = False
+        if confident:
+            return ("#2bff4d", "#73d980", "#55ad68", "#397b4a")
+        return ("#ffd23f", "#e9bd48", "#c99f34", "#a78126")
+
     def _draw(self, h):
         c = self.canvas
         c.delete("all")
@@ -458,7 +476,7 @@ class Overlay:
             w = 12.0
         w = min(16.0, max(7.0, w))
         if prediction_only:
-            colors = ("#35baff", "#2797df", "#2178b5", "#1b5d8c")
+            colors = self._confidence_palette(h)
             worst_arrows = self._opponent_worst_arrows(h)
             worst_centers = {centers for _, centers in worst_arrows}
             for rank, centers in reversed(self._prediction_arrows(h)):
@@ -490,7 +508,7 @@ class Overlay:
                 else:
                     self._alternative_arrow(c, ax, ay, bx, by, width, "#bd79f5")
             return
-        move_color = "#2bff4d"
+        move_color = self._confidence_palette(h)[0]
         # FROM square highlight: big ring so the source square is obvious.
         r = w * 1.6
         c.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
@@ -498,7 +516,7 @@ class Overlay:
         c.create_oval(x1 - w / 2.0, y1 - w / 2.0, x1 + w / 2.0,
                       y1 + w / 2.0, fill=move_color, outline="black",
                       width=2)
-        # Expected opponent reply first (underneath), thin steel-blue.
+        # Expected opponent reply first (underneath), colored by confidence.
         try:
             pf, pt = h.get("ponder_from"), h.get("ponder_to")
             ponder_centers = self._square_center(
@@ -506,10 +524,16 @@ class Overlay:
             if ponder_centers is not None:
                 pf, pt = ponder_centers
             if pf and pt:
+                confidence_payload = {
+                    "confidence_level": h.get("ponder_confidence_level"),
+                    "confidence": h.get("ponder_confidence"),
+                    "provisional": h.get("ponder_prediction_provisional", True),
+                }
                 px1, py1 = self._scale_xy(float(pf[0]), float(pf[1]), h)
                 px2, py2 = self._scale_xy(float(pt[0]), float(pt[1]), h)
                 self._arrow(c, px1, py1, px2, py2,
-                            max(3.0, w * 0.38), "#35baff")
+                            max(3.0, w * 0.38),
+                            self._confidence_palette(confidence_payload)[0])
         except Exception:
             pass
         # PV chain: numbered dots for the planned squares (skip the
