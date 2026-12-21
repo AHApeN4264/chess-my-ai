@@ -2442,6 +2442,39 @@ class HintFreshProofTests(unittest.TestCase):
         self.assertEqual(player._resume_source, "checkpoint-exact")
         self.assertEqual(player.board.fen(), saved.fen())
 
+    def test_checkpoint_one_ply_is_held_when_live_occupancy_disagrees(self):
+        import time as _time
+        player = self._player()
+        player.side = "white"
+        player.flipped = False
+        player.log = lambda *a, **k: None
+        saved = chess.Board()
+        move = chess.Move.from_uci("e2e4")
+        meta = {"side": "white", "flipped": False,
+                "saved_at": _time.time(), "fen": saved.fen()}
+        player._load_resume_checkpoint = Mock(
+            return_value=(meta, saved, {}, {}, None))
+        player._replay_checkpoint_history = Mock(return_value=(None, False))
+        player._try_resume_checkpoint_occupancy = Mock(return_value=False)
+        player._preferred_flipped_for_side = Mock(return_value=False)
+        player.sampler = SimpleNamespace(
+            flipped=False,
+            piece_square_images=lambda frame: {},
+            raw_square_images=lambda frame: {},
+        )
+        player._piece_delta_changes = Mock(return_value={"e2": 9.0, "e4": 9.0})
+        player._infer_move_from_piece_delta = Mock(return_value=(move, 1.0, {}))
+        player._infer_move_from_raw_delta = Mock(return_value=(move, 1.0))
+        player._resume_candidate_is_clean = Mock(return_value=True)
+        player._best_occupancy_score = Mock(return_value={
+            "diff": 12, "count_delta": 2, "jaccard": 0.69,
+            "flipped": False})
+        player._screen_turn_evidence_matches = Mock(return_value=True)
+
+        self.assertFalse(player._try_resume_checkpoint(object()))
+        player._screen_turn_evidence_matches.assert_not_called()
+        self.assertEqual(player._resume_source, "")
+
 
     def test_screen_refresh_exception_has_source_and_early_resync(self):
         player = self._player()
