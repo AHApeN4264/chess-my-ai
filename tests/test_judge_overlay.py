@@ -9,14 +9,18 @@ from gui.hint_overlay import ReviewOverlay
 class ReviewOverlayTests(unittest.TestCase):
     def setUp(self):
         class Canvas:
+            def __init__(self):
+                self.texts = []
+                self.clears = 0
+
             def delete(self, _tag):
-                return None
+                self.clears += 1
 
             def create_rectangle(self, *_args, **_kwargs):
                 return None
 
             def create_text(self, *_args, **_kwargs):
-                return None
+                self.texts.append(_kwargs.get("text", ""))
 
             def winfo_width(self):
                 return 800
@@ -50,6 +54,22 @@ class ReviewOverlayTests(unittest.TestCase):
         self.payload["best_uci"] = self.payload["played_uci"]
         self.overlay._draw(self.payload)
         self.assertEqual(self.arrows, [])
+
+    def test_review_panel_stays_until_board_window_is_hidden(self):
+        self.payload.update(kind="review", visible=True, status="Ход оценён")
+        self.overlay._last_key = None
+        self.overlay._read_hint = lambda: self.payload
+        self.overlay.root.after = lambda *_args: None
+        self.overlay._tick()
+        self.assertIn("Судья: 6/10 · Good", self.overlay.canvas.texts)
+        self.assertIn("Ход оценён", self.overlay.canvas.texts)
+        self.payload["visible"] = False
+        self.overlay._tick()
+        self.assertIsNone(self.overlay._last_key)
+        self.assertEqual(self.overlay.canvas.clears, 2)
+
+    def test_review_visibility_rejects_explicit_hidden_state(self):
+        self.assertFalse(ReviewOverlay._review_board_visible({"visible": False}))
 
 
 if __name__ == "__main__":
