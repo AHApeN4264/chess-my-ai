@@ -49,8 +49,7 @@ class HintWaitRuntimeTests(unittest.TestCase):
 
         player = SimpleNamespace(
             hint_mode=True,
-            _consume_hint_turn_sync_request=Mock(return_value=True),
-            _resync_or_halt=Mock(return_value=True),
+            _process_hint_turn_sync_request=Mock(return_value=True),
             turn_ownership=Mock(return_value={"our_turn": False}),
             log=Mock(),
         )
@@ -59,13 +58,44 @@ class HintWaitRuntimeTests(unittest.TestCase):
         controller.broker = SimpleNamespace(request_full_frame=Mock())
 
         self.assertTrue(controller._handle_hint_turn_sync_request())
-        controller.broker.request_full_frame.assert_called_once_with()
+        player._process_hint_turn_sync_request.assert_called_once_with(
+            controller.broker)
+        self.assertFalse(hasattr(player, "board"))
+
+    def test_hint_sync_request_reconciles_live_turn_from_legacy_waiter(self):
+        player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+        player.hint_mode = True
+        player._hint_sync_poll_due = 0.0
+        player._consume_hint_turn_sync_request = Mock(return_value={
+            "request_id": "manual-1"})
+        player._publish_hint_sync_result = Mock()
+        player._resync_or_halt = Mock(return_value=True)
+        player.turn_ownership = Mock(return_value={"our_turn": True})
+        player.log = Mock()
+        broker = SimpleNamespace(request_full_frame=Mock())
+
+        self.assertTrue(player._process_hint_turn_sync_request(broker))
+        broker.request_full_frame.assert_called_once_with()
         player._resync_or_halt.assert_called_once_with(
             "manual-own-turn-request")
+        self.assertIn("confirmed", [call.args[1]
+                                    for call in player._publish_hint_sync_result.call_args_list])
         self.assertTrue(player._force_fresh_search)
-        player.log.assert_called_once()
-        self.assertIn("opponent still owns", player.log.call_args.args[0])
-        self.assertFalse(hasattr(player, "board"))
+
+    def test_opponent_waiter_polls_manual_turn_sync_requests(self):
+        source = Path(__file__).resolve().parents[1] / "screen_autoplay.py"
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        player_class = next(node for node in tree.body
+                            if isinstance(node, ast.ClassDef)
+                            and node.name == "ScreenAutoPlayer")
+        waiter = next(node for node in player_class.body
+                      if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                      and node.name == "_wait_for_opponent_move")
+        self.assertTrue(any(
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "_process_hint_turn_sync_request"
+            for node in ast.walk(waiter)))
 
     def test_provisional_opponent_hint_is_tagged_as_prediction(self):
         import screen_autoplay as rt
@@ -845,10 +875,10 @@ class HintWaitRuntimeTests(unittest.TestCase):
             "flipped": False, "width": 10,
         }
         overlay._draw(dict(common, kind="opponent_prediction"))
-        self.assertIn("#2bff4d", overlay.canvas.fills)
+        self.assertIn("#35baff", overlay.canvas.fills)
         overlay.canvas.fills.clear()
         overlay._draw(common)
-        self.assertIn("#35baff", overlay.canvas.fills)
+        self.assertIn("#2bff4d", overlay.canvas.fills)
 
 
 class CompactTerminalTests(unittest.TestCase):
