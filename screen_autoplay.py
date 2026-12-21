@@ -16427,6 +16427,9 @@ class ScreenAutoPlayer:
             entered = float(getattr(self, "_state_entered", current) or current)
             timeout = min(5.0, float(STATE_TIMEOUTS.get(
                 ScreenState.WAIT_STABLE, 5.0)))
+            if (bool(getattr(self, "hint_mode", False))
+                    and int(getattr(self, "_live_screen_fail_streak", 0) or 0) > 0):
+                timeout = min(timeout, 2.0)
             if current - entered >= timeout:
                 return "wait-stable-timeout"
         except Exception:
@@ -51290,7 +51293,10 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                             _last_wd = float(getattr(
                                 self, "_wait_stable_watchdog_last_at",
                                 0.0) or 0.0)
-                            if _now_wd - _last_wd >= 2.0:
+                            _watchdog_interval = (
+                                0.5 if _recovery_reason == "screen-refresh-exception"
+                                else 2.0)
+                            if _now_wd - _last_wd >= _watchdog_interval:
                                 self._wait_stable_watchdog_last_at = _now_wd
                                 try:
                                     _wd_fen = str(self.board.fen() or "")
