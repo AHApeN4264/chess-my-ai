@@ -52318,6 +52318,9 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                                     "publish_retry_logged_at": 0.0,
                                 }
                                 self._set_state(ScreenState.WAIT_USER_MOVE)
+                                self._hint_transition(
+                                    "WAITING_HUMAN",
+                                    "retrying hint publication")
                                 self.log(
                                     f"[hint] publication for {move.uci()} was "
                                     "rejected; holding the verified position "
