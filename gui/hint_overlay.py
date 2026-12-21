@@ -22,7 +22,7 @@ HINT_FILE = (
     ROOT / "data" / "autoplay" / "hints" / "hint.json")
 if not HINT_FILE.is_absolute():
     HINT_FILE = ROOT / HINT_FILE
-POLL_MS = 40
+POLL_MS = 20
 
 
 def make_click_through(hwnd):
@@ -184,6 +184,7 @@ class Overlay:
         self._last_key = None
         self._last_board_hwnd = 0
         self._window_shown = False
+        self._board_hidden_at = None
         self.root.withdraw()
 
     def _set_overlay_visible(self, visible):
@@ -199,6 +200,22 @@ class Overlay:
             except Exception:
                 pass
         self._window_shown = visible
+
+    def _fresh_hint_after_board_return(self, hint, board_visible):
+        if not board_visible:
+            if self._board_hidden_at is None:
+                self._board_hidden_at = time.time()
+            return hint
+        if (self._board_hidden_at is None or not isinstance(hint, dict)
+                or hint.get("kind") in ("review", "review_status")):
+            return hint
+        try:
+            if float(hint.get("ts") or 0.0) < self._board_hidden_at:
+                return None
+        except (TypeError, ValueError):
+            return None
+        self._board_hidden_at = None
+        return hint
 
     @staticmethod
     def _open_parent_handle():
@@ -604,6 +621,7 @@ class Overlay:
                 board_handle = int(getattr(self, "_last_board_hwnd", 0) or 0)
                 board_visible = (bool(self._board_visible(
                     {"board_hwnd": board_handle})) if board_handle > 0 else False)
+            h = self._fresh_hint_after_board_return(h, board_visible)
             self._set_overlay_visible(board_visible)
             if h and not board_visible:
                 if self._last_key is not None:
