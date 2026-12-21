@@ -1,3 +1,467 @@
-Y™Áäx-ÆÈ‹j◊ù¢Îi∫⁄+äßj[hëÈ‹¢ÈÌÎü;NãZñã≠¶Îeäw¨‘ààâ!•π–ÅÖ……Ω‹ÅΩŸï…±Ö‰ËÅë…Ö›ÃÅ—°îÅïπù•πîùÃÅâïÕ–ÅµΩŸîÅΩ∏ÅÕç…ïï∏∞ÅπïŸï»Åç±•ç≠Ã∏4(4)IïÖëÃÅëÖ—ÑΩÖ’—Ω¡±Ö‰Ω°•π–π©ÕΩ∏Ä°›…•——ï∏ÅÖ—Ωµ•çÖ±±‰Åâ‰ÅÕç…ïïπ}Ö’—Ω¡±Ö‰Å•∏4)°•π–ÅµΩëî§ÅÖπêÅ…ïπëï…ÃÅÑÅô’±±Õç…ïï∏Åç±•ç¨µ—°…Ω’ù†ÅÖ……Ω‹Åô…Ω¥Ä¥¯Å—º∏4)Qï…µ•πÖ—îÅ—°îÅ¡…ΩçïÕÃÅ—ºÅ°•ëîÄ°—°îÅ±Ö’πç°ï»ÅëΩïÃÅ—°•ÃÅΩ∏ÅM—Ω¿§∏4(ààà4(4)•µ¡Ω…–Å©ÕΩ∏4)•µ¡Ω…–ÅµÖ—†4)•µ¡Ω…–ÅΩÃ4)•µ¡Ω…–ÅÕÂÃ4)•µ¡Ω…–Å—•µî4)ô…Ω¥Å¡Ö—°±•àÅ•µ¡Ω…–ÅAÖ—†4(4)•µ¡Ω…–Å—≠•π—ï»ÅÖÃÅ—¨4)•µ¡Ω…–Åç°ïÕÃ4(4)I==PÄÙÅAÖ—†°}}ô•±ï}|§π…ïÕΩ±Ÿî†§π¡Ö…ïπ—Õl≈t4)}çΩπô•ù’…ïë}°•π—}ô•±îÄÙÅÕ—»°ΩÃπïπŸ•…Ω∏πùï–†â!MM}!%9Q}%1à∞Äàà§ÅΩ»Äàà§πÕ—…•¿†§4)!%9Q}%1ÄÙÄ†4(ÄÄÄÅAÖ—†°}çΩπô•ù’…ïë}°•π—}ô•±î§πï·¡Öπë’Õï»†§Å•òÅ}çΩπô•ù’…ïë}°•π—}ô•±îÅï±Õî4(ÄÄÄÅI==PÄºÄâëÖ—ÑàÄºÄâÖ’—Ω¡±Ö‰àÄºÄâ°•π—ÃàÄºÄâ°•π–π©ÕΩ∏à§4)•òÅπΩ–Å!%9Q}%1π•Õ}ÖâÕΩ±’—î†§Ë4(ÄÄÄÅ!%9Q}%1ÄÙÅI==PÄºÅ!%9Q}%14)A=11}5LÄÙÄ–¿4(4(4)ëïòÅµÖ≠ï}ç±•ç≠}—°…Ω’ù†°°›πê§Ë4(ÄÄÄÅ—…‰Ë4(ÄÄÄÄÄÄÄÅ•µ¡Ω…–Åç—Â¡ïÃ4(ÄÄÄÄÄÄÄÅô…Ω¥Åç—Â¡ïÃÅ•µ¡Ω…–Å›•π—Â¡ïÃ4(ÄÄÄÄÄÄÄÅ‘Ã»ÄÙÅç—Â¡ïÃπ›•πë±∞π’Õï»Ã»4(ÄÄÄÄÄÄÄÅ‘Ã»πï—πçïÕ—Ω»πÖ…ù—Â¡ïÃÄÙÅm›•π—Â¡ïÃπ!]9∞Å›•π—Â¡ïÃπU%9Qt4(ÄÄÄÄÄÄÄÅ‘Ã»πï—πçïÕ—Ω»π…ïÕ—Â¡îÄÙÅ›•π—Â¡ïÃπ!]94(ÄÄÄÄÄÄÄÅ‘Ã»πMï—]•πëΩ›AΩÃπÖ…ù—Â¡ïÃÄÙÅm›•π—Â¡ïÃπ!]9∞Å›•π—Â¡ïÃπ!]9∞4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅç—Â¡ïÃπç}•π–∞Åç—Â¡ïÃπç}•π–∞4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅç—Â¡ïÃπç}•π–∞Åç—Â¡ïÃπç}•π–∞Å›•π—Â¡ïÃπU%9Qt4(ÄÄÄÄÄÄÄÅ‘Ã»πMï—]•πëΩ›AΩÃπ…ïÕ—Â¡îÄÙÅ›•π—Â¡ïÃπ	==04(ÄÄÄÄÄÄÄÅ—Ω¿ÄÙÅ‘Ã»πï—πçïÕ—Ω»°›•π—Â¡ïÃπ!]9°°›πê§∞Ä»§4(ÄÄÄÄÄÄÄÅ•òÅπΩ–Å—Ω¿Ë4(ÄÄÄÄÄÄÄÄÄÄÄÅ…ï—’…∏ÅÖ±Õî4(ÄÄÄÄÄÄÄÅ—…‰Ë4(ÄÄÄÄÄÄÄÄÄÄÄÅùï–ÄÙÅ‘Ã»πï—]•πëΩ›1ΩπùA—…\4(ÄÄÄÄÄÄÄÄÄÄÄÅÕï—|ÄÙÅ‘Ã»πMï—]•πëΩ›1ΩπùA—…\4(ÄÄÄÄÄÄÄÄÄÄÄÅùï–πÖ…ù—Â¡ïÃÄÙÅm›•π—Â¡ïÃπ!]9∞Åç—Â¡ïÃπç}•π—t4(ÄÄÄÄÄÄÄÄÄÄÄÅùï–π…ïÕ—Â¡îÄÙÅç—Â¡ïÃπç}ÕÕ•Èï}–4(ÄÄÄÄÄÄÄÄÄÄÄÅÕï—|π…ïÕ—Â¡îÄÙÅç—Â¡ïÃπç}ÕÕ•Èï}–4(ÄÄÄÄÄÄÄÄÄÄÄÅÕï—|πÖ…ù—Â¡ïÃÄÙÅm›•π—Â¡ïÃπ!]9∞Åç—Â¡ïÃπç}•π–∞Åç—Â¡ïÃπç}ÕÕ•Èï}—t4(ÄÄÄÄÄÄÄÅï·çï¡–Å——…•â’—ï……Ω»Ë4(ÄÄÄÄÄÄÄÄÄÄÄÅùï–ÄÙÅ‘Ã»πï—]•πëΩ›1Ωπù\4(ÄÄÄÄÄÄÄÄÄÄÄÅÕï—|ÄÙÅ‘Ã»πMï—]•πëΩ›1Ωπù\4(ÄÄÄÄÄÄÄÅï‡ÄÙÅùï–°—Ω¿∞Ä¥»¿§4(ÄÄÄÄÄÄÄÅ…ï≈’•…ïêÄÙÄ¡‡»¿ÅÄ¡‡‡¿¿¿¿ÅÄ¡‡¿‡¿¿¿¿¿¿ÅÄ¡‡‡¿4(ÄÄÄÄÄÄÄÅÕï—|°—Ω¿∞Ä¥»¿∞Åï‡ÅÅ…ï≈’•…ïê§4(ÄÄÄÄÄÄÄÅ‘Ã»πMï—]•πëΩ›AΩÃ°—Ω¿∞Å›•π—Â¡ïÃπ!]9†¥ƒ§∞Ä¿∞Ä¿∞Ä¿∞Ä¿∞4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄ¡‡¿¿¿ƒÅÄ¡‡¿¿¿»ÅÄ¡‡¿¿ƒ¿ÅÄ¡‡¿¿»¿§4(ÄÄÄÄÄÄÄÅ…ï—’…∏Ä°ùï–°—Ω¿∞Ä¥»¿§ÄòÅ…ï≈’•…ïê§ÄÙÙÅ…ï≈’•…ïê4(ÄÄÄÅï·çï¡–Å·çï¡—•Ω∏ÅÖÃÅï·åË4(ÄÄÄÄÄÄÄÅ¡…•π–°òâm°•π–µΩŸï…±ÖÂtÅç±•ç¨µ—°…Ω’ù†Å’πÖŸÖ•±Öâ±îËÅÌï·çÙà∞Åô±’Õ†ıQ…’î§4(ÄÄÄÄÄÄÄÅ…ï—’…∏ÅÖ±Õî4(4(4)ç±ÖÕÃÅ=Ÿï…±Ö‰Ë4(ÄÄÄÅëïòÅ}}•π•—}|°Õï±ò§Ë4(ÄÄÄÄÄÄÄÅ—…‰Ë4(ÄÄÄÄÄÄÄÄÄÄÄÅ•µ¡Ω…–Åç—Â¡ïÃ4(ÄÄÄÄÄÄÄÄÄÄÄÅ—…‰Ë4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅç—Â¡ïÃπ›•πë±∞πÕ°çΩ…îπMï—A…ΩçïÕÕ¡•›Ö…ïπïÕÃ†»§4(ÄÄÄÄÄÄÄÄÄÄÄÅï·çï¡–Å·çï¡—•Ω∏Ë4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅ—…‰Ë4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅç—Â¡ïÃπ›•πë±∞π’Õï»Ã»πMï—A…ΩçïÕÕA%›Ö…î†§4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅï·çï¡–Å·çï¡—•Ω∏Ë4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅ¡ÖÕÃ4(ÄÄÄÄÄÄÄÅï·çï¡–Å·çï¡—•Ω∏Ë4(ÄÄÄÄÄÄÄÄÄÄÄÅ¡ÖÕÃ4(ÄÄÄÄÄÄÄÅÕï±òπ…ΩΩ–ÄÙÅ—¨πQ¨†§4(ÄÄÄÄÄÄÄÅ»ÄÙÅÕï±òπ…ΩΩ–4(ÄÄÄÄÄÄÄÅ»πΩŸï……•ëï…ïë•…ïç–°Q…’î§4(ÄÄÄÄÄÄÄÅ»πÖ——…•â’—ïÃ†àµ—Ω¡µΩÕ–à∞ÅQ…’î§4(ÄÄÄÄÄÄÄÅ»πÖ——…•â’—ïÃ†àµ—…ÖπÕ¡Ö…ïπ—çΩ±Ω»à∞Äâ›°•—îà§4(ÄÄÄÄÄÄÄÅ»πÖ——…•â’—ïÃ†àµÖ±¡°Ñà∞Ä¿∏–‡§4(ÄÄÄÄÄÄÄÅ»πçΩπô•ù’…î°âúÙâ›°•—îà§4(ÄÄÄÄÄÄÄÅ»πùïΩµï—…‰°òâÌ»π›•πôΩ}Õç…ïïπ›•ë—††•ı·Ì»π›•πôΩ}Õç…ïïπ°ï•ù°–†•Ù¨¿¨¿à§4(ÄÄÄÄÄÄÄÅ»πâ•πê†àÒÕçÖ¡î¯à∞Å±ÖµâëÑÅ}îËÅ»πëïÕ—…Ω‰†§§4(ÄÄÄÄÄÄÄÅÕï±òπçÖπŸÖÃÄÙÅ—¨πÖπŸÖÃ°»∞ÅâúÙâ›°•—îà∞Å°•ù°±•ù°——°•ç≠πïÕÃÙ¿§4(ÄÄÄÄÄÄÄÅÕï±òπçÖπŸÖÃπ¡Öç¨°ô•±∞ÙââΩ—†à∞Åï·¡ÖπêıQ…’î§4(ÄÄÄÄÄÄÄÅ»π’¡ëÖ—ï}•ë±ï—ÖÕ≠Ã†§4(ÄÄÄÄÄÄÄÅ—…‰Ë4(ÄÄÄÄÄÄÄÄÄÄÄÅ•òÅπΩ–ÅµÖ≠ï}ç±•ç≠}—°…Ω’ù†°»π›•πôΩ}•ê†§§Ë4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅ…Ö•ÕîÅI’π—•µï……Ω»†âç±•ç¨µ—°…Ω’ù†ÅΩ»ÅçÖ¡—’…îÅï·ç±’Õ•Ω∏Å’πÖŸÖ•±Öâ±îà§4(ÄÄÄÄÄÄÄÅï·çï¡–Å·çï¡—•Ω∏Ë4(ÄÄÄÄÄÄÄÄÄÄÄÅ»πëïÕ—…Ω‰†§4(ÄÄÄÄÄÄÄÄÄÄÄÅ…Ö•Õî4(ÄÄÄÄÄÄÄÅÕï±òπ}±ÖÕ—}≠ï‰ÄÙÅ9Ωπî4(4(ÄÄÄÅëïòÅ}…ïÖë}°•π–°Õï±ò§Ë4(ÄÄÄÄÄÄÄÅ—…‰Ë4(ÄÄÄÄÄÄÄÄÄÄÄÅ•òÅπΩ–Å!%9Q}%1πï·•Õ—Ã†§Ë4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅ…ï—’…∏Å9Ωπî4(ÄÄÄÄÄÄÄÄÄÄÄÅ…ï—’…∏Å©ÕΩ∏π±ΩÖëÃ°!%9Q}%1π…ïÖë}—ï·–°ïπçΩë•πúÙâ’—ò¥‡à§§4(ÄÄÄÄÄÄÄÅï·çï¡–Å·çï¡—•Ω∏Ë4(ÄÄÄÄÄÄÄÄÄÄÄÅ…ï—’…∏Å9Ωπî4(4(ÄÄÄÅÕ—Ö—•çµï—°Ωê4(ÄÄÄÅëïòÅ}ôµ—}ÕçΩ…î°ç¿§Ë4(ÄÄÄÄÄÄÄÅ—…‰Ë4(ÄÄÄÄÄÄÄÄÄÄÄÅ•òÅç¿Å•ÃÅ9ΩπîË4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅ…ï—’…∏Äàà4(ÄÄÄÄÄÄÄÄÄÄÄÅÿÄÙÅô±ΩÖ–°ç¿§ÄºÄƒ¿¿∏¿4(ÄÄÄÄÄÄÄÄÄÄÄÅ…ï—’…∏ÅòàÄ°ÌÿË¨∏…ôÙ§à4(ÄÄÄÄÄÄÄÅï·çï¡–Å·çï¡—•Ω∏Ë4(ÄÄÄÄÄÄÄÄÄÄÄÅ…ï—’…∏Äàà4(4(ÄÄÄÅëïòÅ}ÕçÖ±ï}·‰°Õï±ò∞Å‡∞Å‰∞Å†§Ë4(ÄÄÄÄÄÄÄÄààâ5Ö¿Å¡ÖÂ±ΩÖêÄ°¡°ÂÕ•çÖ∞Å•π¡’–Å¡•·ï±Ã§Å•π—ºÅçÖπŸÖÃÅ¡•·ï±Ã∏4(4(ÄÄÄÄÄÄÄÅQ°îÅïπù•πîÅ›…•—ïÃÅ¡°ÂÕ•çÖ∞Å¡•·ï±ÃÏÅ—°îÅQ¨ÅçÖπŸÖÃÅµÖ‰Å±•ŸîÅ•∏ÅÑ4(ÄÄÄÄÄÄÄÅë•ôôï…ïπ–ÅA$ÅÕ¡ÖçîÄ°îπú∏Äƒ‘¿îÅ]•πëΩ›ÃÅÕçÖ±•πú§∏ÅQ°îÅ¡ÖÂ±ΩÖê4(ÄÄÄÄÄÄÄÅçÖ……•ïÃÅ—°îÅ¡°ÂÕ•çÖ∞ÅÕç…ïï∏ÅÕ•Èî∞ÅÕºÅ—°îÅÖ……Ω‹Å±ÖπëÃÅΩ∏Å—°î4(ÄÄÄÄÄÄÄÅ…•ù°–ÅÕ≈’Ö…ïÃÅΩ∏ÅÖπ‰ÅÕçÖ±•πú∏4(ÄÄÄÄÄÄÄÄààà4(ÄÄÄÄÄÄÄÅ—…‰Ë4(ÄÄÄÄÄÄÄÄÄÄÄÅç‹ÄÙÅô±ΩÖ–°Õï±òπçÖπŸÖÃπ›•πôΩ}›•ë—††§ÅΩ»Ä¿§4(ÄÄÄÄÄÄÄÄÄÄÄÅç†ÄÙÅô±ΩÖ–°Õï±òπçÖπŸÖÃπ›•πôΩ}°ï•ù°–†§ÅΩ»Ä¿§4(ÄÄÄÄÄÄÄÅï·çï¡–Å·çï¡—•Ω∏Ë4(ÄÄÄÄÄÄÄÄÄÄÄÅç‹ÄÙÅç†ÄÙÄ¿∏¿4(ÄÄÄÄÄÄÄÅ•òÅç‹ÄÙÄƒÅΩ»Åç†ÄÙÄƒË4(ÄÄÄÄÄÄÄÄÄÄÄÅ—…‰Ë4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅç‹ÄÙÅô±ΩÖ–°Õï±òπ…ΩΩ–π›•πôΩ}Õç…ïïπ›•ë—††§§4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅç†ÄÙÅô±ΩÖ–°Õï±òπ…ΩΩ–π›•πôΩ}Õç…ïïπ°ï•ù°–†§§4(ÄÄÄÄÄÄÄÄÄÄÄÅï·çï¡–Å·çï¡—•Ω∏Ë4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅ…ï—’…∏Åô±ΩÖ–°‡§∞Åô±ΩÖ–°‰§4(ÄÄÄÄÄÄÄÅ—…‰Ë4(ÄÄÄÄÄÄÄÄÄÄÄÅÕ‹∞ÅÕ†ÄÙÄ°†πùï–†âÕç…ïï∏à§ÅΩ»Ål¿∞Ä¡t§4(ÄÄÄÄÄÄÄÄÄÄÄÅÕ‹∞ÅÕ†ÄÙÅô±ΩÖ–°Õ‹§∞Åô±ΩÖ–°Õ†§4(ÄÄÄÄÄÄÄÅï·çï¡–Å·çï¡—•Ω∏Ë4(ÄÄÄÄÄÄÄÄÄÄÄÅÕ‹ÄÙÅÕ†ÄÙÄ¿∏¿4(ÄÄÄÄÄÄÄÅ•òÅÕ‹Ä¯ÄƒÅÖπêÅÕ†Ä¯ÄƒË4(ÄÄÄÄÄÄÄÄÄÄÄÅ…ï—’…∏Åô±ΩÖ–°‡§Ä®Åç‹ÄºÅÕ‹∞Åô±ΩÖ–°‰§Ä®Åç†ÄºÅÕ†4(ÄÄÄÄÄÄÄÅ…ï—’…∏Åô±ΩÖ–°‡§∞Åô±ΩÖ–°‰§4(4(ÄÄÄÅÕ—Ö—•çµï—°Ωê4(ÄÄÄÅëïòÅ}Õ≈’Ö…ï}çïπ—ï»°’ç§∞ÅâΩÖ…ê∞Åô±•¡¡ïêıÖ±Õî§Ë4(ÄÄÄÄÄÄÄÅ—…‰Ë4(ÄÄÄÄÄÄÄÄÄÄÄÅµΩŸîÄÙÅÕ—»°’ç§ÅΩ»Äàà§4(ÄÄÄÄÄÄÄÄÄÄÄÅ•òÅ±ï∏°µΩŸî§ÄÄ–ÅΩ»Å±ï∏°âΩÖ…ê§ÄÑÙÄ–Ë4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅ…ï—’…∏Å9Ωπî4(ÄÄÄÄÄÄÄÄÄÄÄÅô•±ï}•πëï‡ÄÙÅΩ…ê°µΩŸïl¡tπ±Ω›ï»†§§Ä¥ÅΩ…ê†âÑà§4(ÄÄÄÄÄÄÄÄÄÄÄÅ…Öπ≠}•πëï‡ÄÙÅ•π–°µΩŸïl≈t§Ä¥Äƒ4(ÄÄÄÄÄÄÄÄÄÄÄÅ—Ö…ùï—}ô•±îÄÙÅΩ…ê°µΩŸïl…tπ±Ω›ï»†§§Ä¥ÅΩ…ê†âÑà§4(ÄÄÄÄÄÄÄÄÄÄÄÅ—Ö…ùï—}…Öπ¨ÄÙÅ•π–°µΩŸïlÕt§Ä¥Äƒ4(ÄÄÄÄÄÄÄÄÄÄÄÅ•òÅÖπ‰°πΩ–Ä¿ÄÙÅŸÖ±’îÄÄ‡ÅôΩ»ÅŸÖ±’îÅ•∏Ä†4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅô•±ï}•πëï‡∞Å…Öπ≠}•πëï‡∞Å—Ö…ùï—}ô•±î∞Å—Ö…ùï—}…Öπ¨§§Ë4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅ…ï—’…∏Å9Ωπî4(ÄÄÄÄÄÄÄÄÄÄÄÅ±ïô–∞Å—Ω¿∞Å…•ù°–∞ÅâΩ——Ω¥ÄÙÅmô±ΩÖ–°ŸÖ±’î§ÅôΩ»ÅŸÖ±’îÅ•∏ÅâΩÖ…ët4(ÄÄÄÄÄÄÄÄÄÄÄÅçï±±}›•ë—†ÄÙÄ°…•ù°–Ä¥Å±ïô–§ÄºÄ‡∏¿4(ÄÄÄÄÄÄÄÄÄÄÄÅçï±±}°ï•ù°–ÄÙÄ°âΩ——Ω¥Ä¥Å—Ω¿§ÄºÄ‡∏¿4(ÄÄÄÄÄÄÄÄÄÄÄÅ•òÅçï±±}›•ë—†ÄÙÄ¿ÅΩ»Åçï±±}°ï•ù°–ÄÙÄ¿Ë4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅ…ï—’…∏Å9Ωπî4(4(ÄÄÄÄÄÄÄÄÄÄÄÅëïòÅçïπ—ï»°ô•±ï}ŸÖ±’î∞Å…Öπ≠}ŸÖ±’î§Ë4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅçΩ∞ÄÙÄ‹Ä¥Åô•±ï}ŸÖ±’îÅ•òÅô±•¡¡ïêÅï±ÕîÅô•±ï}ŸÖ±’î4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅ…Ω‹ÄÙÅ…Öπ≠}ŸÖ±’îÅ•òÅô±•¡¡ïêÅï±ÕîÄ‹Ä¥Å…Öπ≠}ŸÖ±’î4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅ…ï—’…∏Ä°±ïô–Ä¨Ä°çΩ∞Ä¨Ä¿∏‘§Ä®Åçï±±}›•ë—†∞4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅ—Ω¿Ä¨Ä°…Ω‹Ä¨Ä¿∏‘§Ä®Åçï±±}°ï•ù°–§4(4(ÄÄÄÄÄÄÄÄÄÄÄÅ…ï—’…∏Åçïπ—ï»°ô•±ï}•πëï‡∞Å…Öπ≠}•πëï‡§∞Åçïπ—ï»†4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅ—Ö…ùï—}ô•±î∞Å—Ö…ùï—}…Öπ¨§4(ÄÄÄÄÄÄÄÅï·çï¡–Å·çï¡—•Ω∏Ë4(ÄÄÄÄÄÄÄÄÄÄÄÅ…ï—’…∏Å9Ωπî4(4(ÄÄÄÅÕ—Ö—•çµï—°Ωê4(ÄÄÄÅëïòÅ}Ö……Ω‹°å∞Å‡ƒ∞Å‰ƒ∞Å‡»∞Å‰»∞Å‹∞Åô•±∞∞ÅΩ’—±•πîı9Ωπî§Ë4(ÄÄÄÄÄÄÄÅë‡∞Åë‰ÄÙÅ‡»Ä¥Å‡ƒ∞Å‰»Ä¥Å‰ƒ4(ÄÄÄÄÄÄÄÅë•Õ–ÄÙÅµÖ—†π°Â¡Ω–°ë‡∞Åë‰§ÅΩ»Äƒ∏¿4(ÄÄÄÄÄÄÄÅ’‡∞Å’‰ÄÙÅë‡ÄºÅë•Õ–∞Åë‰ÄºÅë•Õ–4(ÄÄÄÄÄÄÄÅ¨ÄÙÅµÖ‡†¿∏ÿ∞Åµ•∏†ƒ∏–∞Å‹ÄºÄƒ¿∏¿§§4(ÄÄÄÄÄÄÄÅ°ïÖë}±ï∏ÄÙÅµ•∏†‘»∏¿∞ÅµÖ‡†»ÿ∏¿∞Åë•Õ–Ä®Ä¿∏»»§§Ä®Å¨4(ÄÄÄÄÄÄÄÅ°ïÖë}‹ÄÙÅ‹Ä®Äƒ∏‰4(ÄÄÄÄÄÄÄÅâ‡∞Åâ‰ÄÙÅ‡»Ä¥Å’‡Ä®Å°ïÖë}±ï∏∞Å‰»Ä¥Å’‰Ä®Å°ïÖë}±ï∏4(ÄÄÄÄÄÄÄÅ¡‡∞Å¡‰ÄÙÄµ’‰∞Å’‡4(ÄÄÄÄÄÄÄÅ•òÅΩ’—±•πîÅ•ÃÅπΩ–Å9ΩπîË4(ÄÄÄÄÄÄÄÄÄÄÄÅåπç…ïÖ—ï}±•πî°‡ƒ∞Å‰ƒ∞Åâ‡∞Åâ‰∞Åô•±∞ıΩ’—±•πî∞Å›•ë—†ı‹Ä¨Ä‘∞4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅçÖ¡Õ—Â±îÙâ…Ω’πêà§4(ÄÄÄÄÄÄÄÅåπç…ïÖ—ï}±•πî°‡ƒ∞Å‰ƒ∞Åâ‡∞Åâ‰∞Åô•±∞ıô•±∞∞Å›•ë—†ı‹∞4(ÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÄÅçÖ¡Õ—Â±îÙâ…Ω’πêà§4(ÄÄÄÄÄÄÄÅåπç…ïÖ—ï}¡Ω±ÂùΩ∏†4(ÄÄÄÄÄÄÄÄÄÄÄÅ‡»∞Å‰»∞4(ÄÄÄÄÄÄÄÄÄÄÄÅâ‡Ä¨Å¡‡Ä®Å°ïÖë}‹ÄºÄ»∏¿∞Åâ‰Ä¨Å¡‰Ä®Å°ïÖë}‹ÄºÄ»∏¿∞4(ÄÄÄÄÄÄÄÄÄÄÄÅâ‡Ä¥Å¡‡Ä®Å°ïÖë}‹ÄºÄ»∏¿∞Åâ‰Ä¥Å¡‰Ä®Å°ïÖë}‹ÄºÄ»∏¿∞4(ÄÄÄÄÄÄÄÄÄÄÄÅô•±∞ıô•±∞∞ÅΩ’—±•πîıΩ’—±•πîÅΩ»Åô•±∞∞Å›•ë—†Ù»§4(4(ÄÄÄÅÕ—Ö—•çµï—°Ωê4(ÄÄÄÅëïòÅ}Ö±—ï…πÖ—•Ÿï}Ö……Ω‹°å∞Å‡ƒ∞Å‰ƒ∞Å‡»∞Å‰»∞Å›•ë—†∞ÅçΩ±Ω»§Ë4(ÄÄÄÄÄÄÄÅë‡∞Åë‰ÄÙÅ‡»Ä¥Å‡ƒ∞Å‰»Ä¥Å‰ƒ4(ÄÄÄÄÄÄÄÅë•Õ—ÖπçîÄÙÅµÖ—†π°Â¡Ω–°ë‡∞Åë‰§4(ÄÄÄÄÄÄÄÅ•òÅë•Õ—ÖπçîÄÄƒË4(ÄÄÄÄÄÄÄÄÄÄÄÅ…ï—’…∏4(ÄÄÄÄÄÄÄÅ’‡∞Å’‰ÄÙÅë‡ÄºÅë•Õ—Öπçî∞Åë‰ÄºÅë•Õ—Öπçî4(ÄÄÄÄÄÄÄÅ±ïπù—†ÄÙÅµ•∏†Ã–∏¿∞ÅµÖ‡†ƒ–∏¿∞Åë•Õ—ÖπçîÄ®Ä¿∏»¿§§4(ÄÄÄÄÄÄÄÅâ‡∞Åâ‰ÄÙÅ‡»Ä¥Å’‡Ä®Å±ïπù—†∞Å‰»Ä¥Å’‰Ä®Å±ïπù—†4(ÄÄÄÄÄÄÄÅ£^|Ó⁄$z{-ÆÈ‹j◊ùÊ7&VFUˆ˜f¬áÉ“"¬ì“"¬É≤"¬ì≤"¿–¢˜WF∆ñÊS÷÷˜fUˆ6ˆ∆˜"¬vñGFÉ÷÷ÇÉ2„¬r¢„3Ríê–¢2Ê7&VFUˆ˜f¬áÉ“rÚ"„¬ì“rÚ"„¬É≤rÚ"„¿–¢ì≤rÚ"„¬fñ∆√÷÷˜fUˆ6ˆ∆˜"¬˜WF∆ñÊS“&&∆6≤"¿–¢vñGFÉ”"ê–¢2WáV7FVB˜ˆÊVÁB&W«ífó'7BáVÊFW&ÊVFÇí¬FÜñ‚7FVV¬÷&«VR‡–¢G'ì†–¢b¬B“ÇÊvWBÇ'ˆÊFW%ˆg&ˆ“"í¬ÇÊvWBÇ'ˆÊFW%˜FÚ"ê–¢ˆÊFW%ˆ6VÁFW'2“6V∆bÂ˜7V&Uˆ6VÁFW"Ä–¢ÇÊvWBÇ'ˆÊFW%˜V6í"í¬ÇÊvWBÇ&&ˆ&B"í¬&ˆˆ¬ÜÇÊvWBÇ&f∆óVB"¬f«6Rííê–¢ñbˆÊFW%ˆ6VÁFW'2ó2Ê˜BÊˆÊS†–¢b¬B“ˆÊFW%ˆ6VÁFW'0–¢ñbbÊBC†–¢É¬ì“6V∆bÂ˜66∆U˜áíÜf∆ˆBáe≥“í¬f∆ˆBáe≥“í¬Çê–¢É"¬ì"“6V∆bÂ˜66∆U˜áíÜf∆ˆBáE≥“í¬f∆ˆBáE≥“í¬Çê–¢6V∆bÂˆ'&˜rÜ2¬É¬ì¬É"¬ì"¿–¢÷ÇÉ2„¬r¢„3Çí¬"3&&fcFB"ê–¢WÜ6WBWÜ6WFñˆ„†–¢70–¢2b6Üñ„¢ÁV÷&W&VBF˜G2f˜"FÜR∆ÊÊVB7V&W2á6∂óFÜP–¢2fó'7BˆÊR(	BFÜR÷ñ‚'&˜r«&VGíˆñÁG2FÜW&Rí‡–¢G'ì†–¢f˜"ˆí¬˜Bñ‚VÁV÷W&FRÜ∆ó7BÜÇÊvWBÇ'e˜G2"í˜"µ“ï≥£E“ì†–¢ˆGÇ¬ˆGí“6V∆bÂ˜66∆U˜áíÜf∆ˆBÖ˜E≥“í¬f∆ˆBÖ˜E≥“í¬Çê–¢˜"“÷ÇÉr„¬r¢„c"ê–¢2Ê7&VFUˆ˜f¬ÖˆGÇ“˜"¬ˆGí“˜"¬ˆGÇ≤˜"¬ˆGí≤˜"¿–¢fñ∆√“"6ffC#6b"¬˜WF∆ñÊS“&&∆6≤"¬vñGFÉ”"ê–¢2Ê7&VFU˜FWáBÖˆGÇ¬ˆGí¬FWáC◊7G"Öˆí≤"í¿–¢fˆÁC“Ç%6VvˆRTí"¬¬&&ˆ∆B"í¬fñ∆√“&&∆6≤"ê–¢WÜ6WBWÜ6WFñˆ„†–¢70–¢2÷ñ‚&W7B÷÷˜fR'&˜rˆ‚F˜‡–¢6V∆bÂˆ'&˜rÜ2¬É¬ì¬É"¬ì"¬r¬÷˜fUˆ6ˆ∆˜"¬˜WF∆ñÊS“&&∆6≤"ê–†–¢FVb˜Fñ6≤á6V∆bì†–¢G'ì†–¢Ç“6V∆bÂ˜&VEˆÜñÁBÇê–¢∂Wí“ÊˆÊP–¢ñbÉ†–¢G'ì†–¢ñbÇÊvWBÇ&∂ñÊB"í”“&˜ˆÊVÁE˜&VFñ7Fñˆ‚#†–¢∂Wí“Ä–¢ÇÊvWBÇ&∂ñÊB"í¬ÇÊvWBÇ&v÷UˆñB"í¿–¢ÇÊvWBÇ'&Wfó6ñˆ‚"í¬ÇÊvWBÇ'&VFñ7FñˆÂˆvVÊW&Fñˆ‚"í¿–¢ÇÊvWBÇ&fV‚"í¬ÇÊvWBÇ'V6í"í¿–¢ÇÊvWBÇ'&VFñ7FñˆÂ˜7FGW2"í¬ÇÊvWBÇ'&VFñ7FñˆÂ˜6‚"í¿–¢ÇÊvWBÇ&FWFÇ"í¬GW∆RÜÇÊvWBÇ&&ˆ&B"í˜"Çíí¬ÇÊvWBÇ&f∆óVB"í¿–¢GW∆Rá7G"á&˜rÊvWBÇ'V6í"í˜"&˜rÊvWBÇ'6‚"í˜"""ê–¢f˜"&˜rñ‚∆ó7BÜÇÊvWBÇ&«FW&ÊFófW2"í˜"µ“ï≥£5––¢ñbó6ñÁ7FÊ6Rá&˜r¬Fñ7Bííê–¢V∆ñbÇÊvWBÇ&∂ñÊB"íñ‚Ç'&WfñWr"¬'&WfñWu˜7FGW2"ì†–¢∂Wí“ÜÇÊvWBÇ&∂ñÊB"í¬ÇÊvWBÇ'7FGW2"í¬ÇÊvWBÇ&fV‚"í¿–¢ÇÊvWBÇ'∆ñVE˜V6í"í¬ÇÊvWBÇ&&W7E˜V6í"í¬ÇÊvWBÇ'&FñÊr"í¿–¢ÇÊvWBÇ&6FVv˜'í"í¬ÇÊvWBÇ&FWFñ¬"í¬ÇÊvWBÇ&&WGFW%ˆ∆ñÊR"í¿–¢GW∆RÜÇÊvWBÇ&&ˆ&B"í˜"Çíí¬ÇÊvWBÇ&f∆óVB"íê–¢V«6S†–¢∂Wí“ÜÇÊvWBÇ'V6í"í¬ÇÊvWBÇ&fV‚"í¬ÇÊvWBÇ'G2"íê–¢WÜ6WBWÜ6WFñˆ„†–¢∂Wí“ÊˆÊP–¢ñbÇó2ÊˆÊS†–¢ñb6V∆bÂˆ∆7Eˆ∂Wíó2Ê˜BÊˆÊS†–¢6V∆bÊ6Áf2ÊFV∆WFRÇ&∆¬"ê–¢6V∆bÂˆ∆7Eˆ∂Wí“ÊˆÊP–¢V∆ñb∂Wí“6V∆bÂˆ∆7Eˆ∂Wì†–¢6V∆bÂˆG&rÜÇê–¢6V∆bÂˆ∆7Eˆ∂Wí“∂Wê–¢WÜ6WBWÜ6WFñˆ„†–¢70–¢G'ì†–¢6V∆bÁ&ˆ˜BÊgFW"ÖÙƒ≈Ù’2¬6V∆bÂ˜Fñ6≤ê–¢WÜ6WBWÜ6WFñˆ„†–¢70–†–¢FVb'V‚á6V∆bì†–¢G'ì†–¢6V∆bÁ&ˆ˜BÊgFW"ÖÙƒ≈Ù’2¬6V∆bÂ˜Fñ6≤ê–¢6V∆bÁ&ˆ˜BÊ÷ñÊ∆ˆ˜Çê–¢WÜ6WBWÜ6WFñˆ‚2WÜ3†–¢&ñÁBÜb%∂ÜñÁB÷˜fW&∆ï“WÜóC¢∂WÜ7“"¬f«W6É’G'VRê–†–†–¶6∆72&WfñWt˜fW&∆íÑ˜fW&∆íì†–¢FVb˜&VEˆÜñÁBá6V∆bì†–¢G'ì†–¢FÇ“FÇÜ˜2ÊVÁfó&ˆÂ≤$4ÑU55ı$UdîUuÙdîƒR%“ê–¢&WGW&‚ß6ˆ‚Ê∆ˆG2áFÇÁ&VE˜FWáBÜVÊ6ˆFñÊs“'WFb”Ç"íê–¢WÜ6WBÑ∂WîW'&˜"¬ı4W'&˜"¬f«VTW'&˜"ì†–¢&WGW&‚ÊˆÊP–†–¢FVbˆG&rá6V∆b¬Çì†–¢6V∆bÊ6Áf2ÊFV∆WFRÇ&∆¬"ê–¢ñbÇÊvWBÇ&∂ñÊB"í”“'&WfñWu˜7FGW2#†–¢G'ì†–¢∆VgB¬F˜¬&ñváB¬ˆ&˜GFˆ““∂f∆ˆBáf«VRíf˜"f«VRñ‚Ö≤&&ˆ&B%’––¢«Ç¬&ˆ&E˜F˜“6V∆bÂ˜66∆U˜áíÜ∆VgB¬F˜¬Çê–¢'Ç¬Ú“6V∆bÂ˜66∆U˜áíá&ñváB¬F˜¬Çê–¢vñGFÇ“÷ÇÉ##„¬'Ç“«Çê–¢6VÁFW%˜Ç“Ü«Ç≤'ÇíÚ"„ –¢F˜˜í“÷ÇÉÇ„¬&ˆ&E˜F˜“c"„ê–¢&˜Ö˜vñGFÇ“÷ñ‚Éc#„¬vñGFÇê–¢6V∆bÊ6Áf2Ê7&VFU˜&V7FÊv∆RÄ–¢6VÁFW%˜Ç“&˜Ö˜vñGFÇÚ"„¬F˜˜í¿–¢6VÁFW%˜Ç≤&˜Ö˜vñGFÇÚ"„¬F˜˜í≤CÇ„¿–¢fñ∆√“"3ssr"¬˜WF∆ñÊS“"6CF#SsR"¬vñGFÉ”"ê–¢6V∆bÊ6Áf2Ê7&VFU˜FWáBÄ–¢6VÁFW%˜Ç¬F˜˜í≤#B„¿–¢FWáC◊7G"ÜÇÊvWBÇ'7FGW2"í˜"-
-=MÕÚ˝ÌM≠ΩÌ}“"í¿–¢fñ∆√“"6SV3ÉÜB"¬fˆÁC“Ç%6VvˆRTí"¬"¬&&ˆ∆B"í¿–¢vñGFÉ÷&˜Ö˜vñGFÇ“Ç¬ßW7Fñgì“&6VÁFW""ê–¢&WGW&‡–¢WÜ6WBÑ∂WîW'&˜"¬GóTW'&˜"¬f«VTW'&˜"ì†–¢&WGW&‡–¢G'ì†–¢&ˆ&B“6ÜW72‰&ˆ&BÜÖ≤&fV‚%“ê–¢∆ñVB“6ÜW72‰÷˜fRÊg&ˆ’˜V6íÜÖ≤'∆ñVE˜V6í%“ê–¢&W7B“6ÜW72‰÷˜fRÊg&ˆ’˜V6íÜÖ≤&&W7E˜V6í%“ê–¢ñb∆ñVBÊ˜Bñ‚&ˆ&BÊ∆Vv≈ˆ÷˜fW2˜"&W7BÊ˜Bñ‚&ˆ&BÊ∆Vv≈ˆ÷˜fW3†–¢&WGW&‡–¢÷˜fW2“≤Ü&W7B¬"6fcSSSR"ï“ñb&W7B“∆ñVBV«6Rµ––¢f˜"÷˜fR¬6ˆ∆˜"ñ‚÷˜fW3†–¢6VÁFW'2“6V∆bÂ˜7V&Uˆ6VÁFW"Ü÷˜fRÁV6íÇí¬Ö≤&&ˆ&B%“¬Ö≤&f∆óVB%“ê–¢ñb6VÁFW'2ó2ÊˆÊS†–¢6ˆÁFñÁVP–¢7F'B¬VÊB“6VÁFW'0–¢É¬ì“6V∆bÂ˜66∆U˜áíÇß7F'B¬Çê–¢É"¬ì"“6V∆bÂ˜66∆U˜áíÇ¶VÊB¬Çê–¢6V∆bÂˆ'&˜rá6V∆bÊ6Áf2¬É¬ì¬É"¬ì"¬Ç¬6ˆ∆˜"¬&&∆6≤"ê–¢∆VgB¬F˜¬&ñváB¬ˆ&˜GFˆ““∂f∆ˆBáf«VRíf˜"f«VRñ‚Ö≤&&ˆ&B%’––¢«Ç¬&ˆ&E˜F˜“6V∆bÂ˜66∆U˜áíÜ∆VgB¬F˜¬Çê–¢'Ç¬Ú“6V∆bÂ˜66∆U˜áíá&ñváB¬F˜¬Çê–¢vñGFÇ“÷ÇÉ##„¬'Ç“«Çê–¢6VÁFW%˜Ç“Ü«Ç≤'ÇíÚ"„ –¢F˜˜í“÷ÇÉÇ„¬&ˆ&E˜F˜“c"„ê–¢&FñÊr“ñÁBÜÇÊvWBÇ'&FñÊr"¬íê–¢6FVv˜'í“7G"ÜÇÊvWBÇ&6FVv˜'í"í˜"-	Ìm]›≠"ê–¢ÜVF∆ñÊR“b-
-=MÕÛ¢∑&FñÊw“Û+r∂6FVv˜'ó“ –¢&WGFW"“7G"ÜÇÊvWBÇ&&WGFW%ˆ∆ñÊR"í˜"""ê–¢FWFñ¬“7G"ÜÇÊvWBÇ&FWFñ¬"í˜"""ê–¢6V6ˆÊB“b-	Ω=}çS¢∂&WGFW'“"ñb&WGFW"V«6RFWFñ¿–¢&˜Ö˜vñGFÇ“÷ñ‚Éc#„¬vñGFÇê–¢6V∆bÊ6Áf2Ê7&VFU˜&V7FÊv∆RÄ–¢6VÁFW%˜Ç“&˜Ö˜vñGFÇÚ"„¬F˜˜í¿–¢6VÁFW%˜Ç≤&˜Ö˜vñGFÇÚ"„¬F˜˜í≤S"„¿–¢fñ∆√“"3ssr"¬˜WF∆ñÊS“"6CF#SsR"¬vñGFÉ”"ê–¢6V∆bÊ6Áf2Ê7&VFU˜FWáBÄ–¢6VÁFW%˜Ç¬F˜˜í≤R„¬FWáC÷ÜVF∆ñÊR¬fñ∆√“"6SV3ÉÜB"¿–¢fˆÁC“Ç%6VvˆRTí"¬2¬&&ˆ∆B"í¬vñGFÉ÷&˜Ö˜vñGFÇ“Ç¿–¢ßW7Fñgì“&6VÁFW""ê–¢6V∆bÊ6Áf2Ê7&VFU˜FWáBÄ–¢6VÁFW%˜Ç¬F˜˜í≤3r„¬FWáC◊6V6ˆÊB¬fñ∆√“"6VfVFSÇ"¿–¢fˆÁC“Ç%6VvˆRTí"¬í¬vñGFÉ÷&˜Ö˜vñGFÇ“Ç¿–¢ßW7Fñgì“&6VÁFW""ê–¢WÜ6WBÑ∂WîW'&˜"¬f«VTW'&˜"¬GóTW'&˜"ì†–¢&WGW&‡–†–†–¶ñbıˆÊ÷UıÚ”“%ıˆ÷ñÂıÚ#†–¢Ö&WfñWt˜fW&∆íÇíñb"“◊&WfñWr"ñ‚7ó2Ê&wbV«6R˜fW&∆íÇííÁ'V‚Çê–
+"""Hint arrow overlay: draws the engine's best move on screen, never clicks.
+
+Reads data/autoplay/hint.json (written atomically by screen_autoplay in
+hint mode) and renders a fullscreen click-through arrow from -> to.
+Terminate the process to hide (the launcher does this on Stop).
+"""
+
+import json
+import math
+import os
+import sys
+import time
+from pathlib import Path
+
+import tkinter as tk
+import chess
+
+ROOT = Path(__file__).resolve().parents[1]
+_configured_hint_file = str(os.environ.get("CHESS_HINT_FILE", "") or "").strip()
+HINT_FILE = (
+    Path(_configured_hint_file).expanduser() if _configured_hint_file else
+    ROOT / "data" / "autoplay" / "hints" / "hint.json")
+if not HINT_FILE.is_absolute():
+    HINT_FILE = ROOT / HINT_FILE
+POLL_MS = 40
+
+
+def make_click_through(hwnd):
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u32 = ctypes.windll.user32
+        u32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+        u32.GetAncestor.restype = wintypes.HWND
+        u32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND,
+                                    ctypes.c_int, ctypes.c_int,
+                                    ctypes.c_int, ctypes.c_int, wintypes.UINT]
+        u32.SetWindowPos.restype = wintypes.BOOL
+        top = u32.GetAncestor(wintypes.HWND(hwnd), 2)
+        if not top:
+            return False
+        try:
+            get = u32.GetWindowLongPtrW
+            set_ = u32.SetWindowLongPtrW
+            get.argtypes = [wintypes.HWND, ctypes.c_int]
+            get.restype = ctypes.c_ssize_t
+            set_.restype = ctypes.c_ssize_t
+            set_.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+        except AttributeError:
+            get = u32.GetWindowLongW
+            set_ = u32.SetWindowLongW
+        ex = get(top, -20)
+        required = 0x20 | 0x80000 | 0x08000000 | 0x80
+        set_(top, -20, ex | required)
+        u32.SetWindowPos(top, wintypes.HWND(-1), 0, 0, 0, 0,
+                         0x0001 | 0x0002 | 0x0010 | 0x0020)
+        return (get(top, -20) & required) == required
+    except Exception as exc:
+        print(f"[hint-overlay] click-through unavailable: {exc}", flush=True)
+        return False
+
+
+class Overlay:
+    def __init__(self):
+        try:
+            import ctypes
+            try:
+                ctypes.windll.shcore.SetProcessDpiAwareness(2)
+            except Exception:
+                try:
+                    ctypes.windll.user32.SetProcessDPIAware()
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        self.root = tk.Tk()
+        r = self.root
+        r.overrideredirect(True)
+        r.attributes("-topmost", True)
+        r.attributes("-transparentcolor", "white")
+        r.attributes("-alpha", 0.48)
+        r.configure(bg="white")
+        r.geometry(f"{r.winfo_screenwidth()}x{r.winfo_screenheight()}+0+0")
+        r.bind("<Escape>", lambda _e: r.destroy())
+        self.canvas = tk.Canvas(r, bg="white", highlightthickness=0)
+        self.canvas.pack(fill="both", expand=True)
+        r.update_idletasks()
+        try:
+            if not make_click_through(r.winfo_id()):
+                raise RuntimeError("click-through or capture exclusion unavailable")
+        except Exception:
+            r.destroy()
+            raise
+        self._last_key = None
+
+    def _read_hint(self):
+        try:
+            if not HINT_FILE.exists():
+                return None
+            return json.loads(HINT_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+
+    @staticmethod
+    def _fmt_score(cp):
+        try:
+            if cp is None:
+                return ""
+            v = float(cp) / 100.0
+            return f" ({v:+.2f})"
+        except Exception:
+            return ""
+
+    def _scale_xy(self, x, y, h):
+        """Map payload (physical input pixels) into canvas pixels.
+
+        The engine writes physical pixels; the Tk canvas may live in a
+        different DPI space (e.g. 150% Windows scaling). The payload
+        carries the physical screen size, so the arrow lands on the
+        right squares on any scaling.
+        """
+        try:
+            cw = float(self.canvas.winfo_width() or 0)
+            ch = float(self.canvas.winfo_height() or 0)
+        except Exception:
+            cw = ch = 0.0
+        if cw <= 1 or ch <= 1:
+            try:
+                cw = float(self.root.winfo_screenwidth())
+                ch = float(self.root.winfo_screenheight())
+            except Exception:
+                return float(x), float(y)
+        try:
+            sw, sh = (h.get("screen") or [0, 0])
+            sw, sh = float(sw), float(sh)
+        except Exception:
+            sw = sh = 0.0
+        if sw > 1 and sh > 1:
+            return float(x) * cw / sw, float(y) * ch / sh
+        return float(x), float(y)
+
+    @staticmethod
+    def _square_center(uci, board, flipped=False):
+        try:
+            move = str(uci or "")
+            if len(move) < 4 or len(board) != 4:
+                return None
+            file_index = ord(move[0].lower()) - ord("a")
+            rank_index = int(move[1]) - 1
+            target_file = ord(move[2].lower()) - ord("a")
+            target_rank = int(move[3]) - 1
+            if any(not 0 <= value < 8 for value in (
+                    file_index, rank_index, target_file, target_rank)):
+                return None
+            left, top, right, bottom = [float(value) for value in board]
+            cell_width = (right - left) / 8.0
+            cell_height = (bottom - top) / 8.0
+            if cell_width <= 0 or cell_height <= 0:
+                return None
+
+            def center(file_value, rank_value):
+                col = 7 - file_value if flipped else file_value
+                row = rank_value if flipped else 7 - rank_value
+                return (left + (col + 0.5) * cell_width,
+                        top + (row + 0.5) * cell_height)
+
+            return center(file_index, rank_index), center(
+                target_file, target_rank)
+        except Exception:
+            return None
+
+    @staticmethod
+    def _arrow(c, x1, y1, x2, y2, w, fill, outline=None):
+        dx, dy = x2 - x1, y2 - y1
+        dist = math.hypot(dx, dy) or 1.0
+        ux, uy = dx / dist, dy / dist
+        k = max(0.6, min(1.4, w / 10.0))
+        head_len = min(52.0, max(26.0, dist * 0.22)) * k
+        head_w = w * 1.9
+        bx, by = x2 - ux * head_len, y2 - uy * head_len
+        px, py = -uy, ux
+        if outline is not None:
+            c.create_line(x1, y1, bx, by, fill=outline, width=w + 5,
+                          capstyle="round")
+        c.create_line(x1, y1, bx, by, fill=fill, width=w,
+                      capstyle="round")
+        c.create_polygon(
+            x2, y2,
+            bx + px * head_w / 2.0, by + py * head_w / 2.0,
+            bx - px * head_w / 2.0, by - py * head_w / 2.0,
+            fill=fill, outline=outline or fill, width=2)
+
+    @staticmethod
+    def _alternative_arrow(c, x1, y1, x2, y2, width, color):
+        dx, dy = x2 - x1, y2 - y1
+        distance = math.hypot(dx, dy)
+        if distance < 1:
+            return
+        ux, uy = dx / distance, dy / distance
+        length = min(34.0, max(14.0, distance * 0.20))
+        bx, by = x2 - ux * length, y2 - uy * length
+        half = max(6.0, width * 1.8)
+        c.create_line(x1, y1, bx, by, fill="black", width=width + 3, dash=(6, 5))
+        c.create_line(x1, y1, bx, by, fill=color, width=width, dash=(6, 5))
+        c.create_polygon(x2, y2, bx - uy * half, by + ux * half,
+                         bx + uy * half, by - ux * half,
+                         fill="", outline=color, width=2)
+
+    @staticmethod
+    def _prediction_arrows(h):
+        try:
+            position = chess.Board(str(h.get("fen") or ""))
+            if h.get("prediction_status"):
+                return []
+            if chess.Move.from_uci(str(h.get("uci"))) not in position.legal_moves:
+                return []
+            candidates = [h.get("uci")]
+            seen_uci = {str(h.get("uci") or "")}
+            for row in list(h.get("alternatives") or []):
+                if not isinstance(row, dict):
+                    continue
+                uci = str(row.get("uci") or "")
+                if not uci or uci in seen_uci:
+                    continue
+                seen_uci.add(uci)
+                candidates.append(uci)
+                if len(candidates) >= 4:
+                    break
+            arrows = []
+            seen = set()
+            for uci in candidates:
+                try:
+                    move = chess.Move.from_uci(str(uci))
+                    if move not in position.legal_moves:
+                        continue
+                    centers = Overlay._square_center(uci, h.get("board"), bool(h.get("flipped")))
+                    key = (move.from_square, move.to_square)
+                    if centers is not None and key not in seen:
+                        seen.add(key)
+                        arrows.append((len(arrows), centers))
+                except (ValueError, TypeError):
+                    continue
+            return arrows
+        except (ValueError, TypeError):
+            return []
+
+    def _draw(self, h):
+        c = self.canvas
+        c.delete("all")
+        prediction_only = h.get("kind") == "opponent_prediction"
+        if not prediction_only:
+            try:
+                position = chess.Board(str(h["fen"]))
+                if chess.Move.from_uci(str(h["uci"])) not in position.legal_moves:
+                    return
+            except (KeyError, ValueError, TypeError):
+                return
+        centers = self._square_center(
+            h.get("uci"), h.get("board"), bool(h.get("flipped", False)))
+        if centers is not None:
+            (fx, fy), (tx, ty) = centers
+            if h.get("piece_center"):
+                try:
+                    fx, fy = map(float, h["from"])
+                except (KeyError, TypeError, ValueError):
+                    pass
+        else:
+            try:
+                fx, fy = float(h["from"][0]), float(h["from"][1])
+                tx, ty = float(h["to"][0]), float(h["to"][1])
+            except (KeyError, TypeError, ValueError, IndexError):
+                if not prediction_only:
+                    return
+                fx = fy = tx = ty = None
+        has_arrow = fx is not None
+        if has_arrow:
+            x1, y1 = self._scale_xy(fx, fy, h)
+            x2, y2 = self._scale_xy(tx, ty, h)
+        else:
+            x1 = y1 = x2 = y2 = 0.0
+        try:
+            w = float(h.get("width") or 12.0)
+        except Exception:
+            w = 12.0
+        w = min(16.0, max(7.0, w))
+        if prediction_only:
+            colors = ("#2bff4d", "#43d965", "#62c77a", "#82b992")
+            for rank, centers in reversed(self._prediction_arrows(h)):
+                start, end = centers
+                if rank == 0 and h.get("piece_center"):
+                    try:
+                        start = tuple(map(float, h["from"]))
+                    except (KeyError, TypeError, ValueError):
+                        pass
+                ax, ay = self._scale_xy(*start, h)
+                bx, by = self._scale_xy(*end, h)
+                width = max(5.0, w * 0.85) if rank == 0 else max(2.5, w * (0.55 - rank * 0.06))
+                if rank == 0:
+                    self._arrow(c, ax, ay, bx, by, width, colors[rank], outline="black")
+                    r = width * 1.5
+                    c.create_oval(ax - r, ay - r, ax + r, ay + r,
+                                  outline=colors[rank], width=max(2.0, width * 0.35))
+                else:
+                    self._alternative_arrow(c, ax, ay, bx, by, width, colors[rank])
+            return
+        provisional = bool(h.get("provisional"))
+        move_color = "#ffb020" if provisional else "#35baff"
+        # FROM square highlight: big ring so the source square is obvious.
+        r = w * 1.6
+        c.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
+                      outline=move_color, width=max(3.0, w * 0.35))
+        c.create_oval(x1 - w / 2.0, y1 - w / 2.0, x1 + w / 2.0,
+                      y1 + w / 2.0, fill=move_color, outline="black",
+                      width=2)
+        # Expected opponent reply first (underneath), thin steel-blue.
+        try:
+            pf, pt = h.get("ponder_from"), h.get("ponder_to")
+            ponder_centers = self._square_center(
+                h.get("ponder_uci"), h.get("board"), bool(h.get("flipped", False)))
+            if ponder_centers is not None:
+                pf, pt = ponder_centers
+            if pf and pt:
+                px1, py1 = self._scale_xy(float(pf[0]), float(pf[1]), h)
+                px2, py2 = self._scale_xy(float(pt[0]), float(pt[1]), h)
+                self._arrow(c, px1, py1, px2, py2,
+                            max(3.0, w * 0.38), "#2bff4d")
+        except Exception:
+            pass
+        # PV chain: numbered dots for the planned squares (skip the
+        # first one ‚Äî the main arrow already points there).
+        try:
+            for _i, _pt in enumerate(list(h.get("pv_pts") or [])[1:4]):
+                _dx, _dy = self._scale_xy(float(_pt[0]), float(_pt[1]), h)
+                _r = max(7.0, w * 0.62)
+                c.create_oval(_dx - _r, _dy - _r, _dx + _r, _dy + _r,
+                              fill="#ffd23f", outline="black", width=2)
+                c.create_text(_dx, _dy, text=str(_i + 2),
+                              font=("Segoe UI", 10, "bold"), fill="black")
+        except Exception:
+            pass
+        # Main best-move arrow on top.
+        self._arrow(c, x1, y1, x2, y2, w, move_color, outline="black")
+
+    def _tick(self):
+        try:
+            h = self._read_hint()
+            key = None
+            if h:
+                try:
+                    if h.get("kind") == "opponent_prediction":
+                        key = (
+                            h.get("kind"), h.get("game_id"),
+                            h.get("revision"), h.get("prediction_generation"),
+                            h.get("fen"), h.get("uci"),
+                            h.get("prediction_status"), h.get("prediction_san"),
+                            h.get("depth"), tuple(h.get("board") or ()), h.get("flipped"),
+                            tuple(str(row.get("uci") or row.get("san") or "")
+                                  for row in list(h.get("alternatives") or [])[:3]
+                                  if isinstance(row, dict)))
+                    elif h.get("kind") in ("review", "review_status"):
+                        key = (h.get("kind"), h.get("status"), h.get("fen"),
+                               h.get("played_uci"), h.get("best_uci"), h.get("rating"),
+                               h.get("category"), h.get("detail"), h.get("better_line"),
+                               tuple(h.get("board") or ()), h.get("flipped"))
+                    else:
+                        key = (h.get("uci"), h.get("fen"), h.get("ts"))
+                except Exception:
+                    key = None
+            if h is None:
+                if self._last_key is not None:
+                    self.canvas.delete("all")
+                    self._last_key = None
+            elif key != self._last_key:
+                self._draw(h)
+                self._last_key = key
+        except Exception:
+            pass
+        try:
+            self.root.after(POLL_MS, self._tick)
+        except Exception:
+            pass
+
+    def run(self):
+        try:
+            self.root.after(POLL_MS, self._tick)
+            self.root.mainloop()
+        except Exception as exc:
+            print(f"[hint-overlay] exit: {exc}", flush=True)
+
+
+class ReviewOverlay(Overlay):
+    def _read_hint(self):
+        try:
+            path = Path(os.environ["CHESS_REVIEW_FILE"])
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (KeyError, OSError, ValueError):
+            return None
+
+    def _draw(self, h):
+        self.canvas.delete("all")
+        if h.get("kind") == "review_status":
+            try:
+                left, top, right, _bottom = [float(value) for value in h["board"]]
+                lx, board_top = self._scale_xy(left, top, h)
+                rx, _ = self._scale_xy(right, top, h)
+                width = max(220.0, rx - lx)
+                center_x = (lx + rx) / 2.0
+                top_y = max(8.0, board_top - 62.0)
+                box_width = min(620.0, width)
+                self.canvas.create_rectangle(
+                    center_x - box_width / 2.0, top_y,
+                    center_x + box_width / 2.0, top_y + 48.0,
+                    fill="#171717", outline="#d4b575", width=2)
+                self.canvas.create_text(
+                    center_x, top_y + 24.0,
+                    text=str(h.get("status") or "–°—É–¥—å—è –ø–æ–¥–∫–ª—é—á—ë–Ω"),
+                    fill="#e5c88d", font=("Segoe UI", 12, "bold"),
+                    width=box_width - 18, justify="center")
+                return
+            except (KeyError, TypeError, ValueError):
+                return
+        try:
+            board = chess.Board(h["fen"])
+            played = chess.Move.from_uci(h["played_uci"])
+            best = chess.Move.from_uci(h["best_uci"])
+            if played not in board.legal_moves or best not in board.legal_moves:
+                return
+            moves = [(best, "#ff5555")] if best != played else []
+            for move, color in moves:
+                centers = self._square_center(move.uci(), h["board"], h["flipped"])
+                if centers is None:
+                    continue
+                start, end = centers
+                x1, y1 = self._scale_xy(*start, h)
+                x2, y2 = self._scale_xy(*end, h)
+                self._arrow(self.canvas, x1, y1, x2, y2, 8, color, "black")
+            left, top, right, _bottom = [float(value) for value in h["board"]]
+            lx, board_top = self._scale_xy(left, top, h)
+            rx, _ = self._scale_xy(right, top, h)
+            width = max(220.0, rx - lx)
+            center_x = (lx + rx) / 2.0
+            top_y = max(8.0, board_top - 62.0)
+            rating = int(h.get("rating", 0))
+            category = str(h.get("category") or "–û—Ü–µ–Ω–∫–∞")
+            headline = f"–°—É–¥—å—è: {rating}/10 ¬∑ {category}"
+            better = str(h.get("better_line") or "")
+            detail = str(h.get("detail") or "")
+            second = f"–õ—É—á—à–µ: {better}" if better else detail
+            box_width = min(620.0, width)
+            self.canvas.create_rectangle(
+                center_x - box_width / 2.0, top_y,
+                center_x + box_width / 2.0, top_y + 52.0,
+                fill="#171717", outline="#d4b575", width=2)
+            self.canvas.create_text(
+                center_x, top_y + 15.0, text=headline, fill="#e5c88d",
+                font=("Segoe UI", 13, "bold"), width=box_width - 18,
+                justify="center")
+            self.canvas.create_text(
+                center_x, top_y + 37.0, text=second, fill="#efede8",
+                font=("Segoe UI", 10), width=box_width - 18,
+                justify="center")
+        except (KeyError, ValueError, TypeError):
+            return
+
+
+if __name__ == "__main__":
+    (ReviewOverlay() if "--review" in sys.argv else Overlay()).run()
