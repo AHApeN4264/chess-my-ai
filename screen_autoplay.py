@@ -14584,7 +14584,7 @@ class RealtimeController:
                 if _board_window_in_background(player, hwnd):
                     player._pause_background_board(hwnd)
                     failure_since = None
-                    player.stop_event.wait(0.12)
+                    player.stop_event.wait(0.02)
                     continue
                 if getattr(player, "_board_window_paused", False):
                     self.broker.request_full_frame()
@@ -36365,12 +36365,16 @@ class ScreenAutoPlayer:
             if ponder_stop is not None:
                 ponder_stop.set()
             if self.hint_mode:
+                self._hint_retire_arrow(force=True)
                 self._hint_transition("PAUSED", "board window inactive")
             self.log("[screen] Пауза: окно с доской не активно")
         return True
 
     def _finish_board_window_pause(self):
         self._board_window_paused = False
+        if self.hint_mode:
+            self._force_fresh_search = True
+            self._searched_revision = None
         self.log("[screen] Окно с доской активно, позиция проверена")
 
     def _resume_legacy_board_window(self):
