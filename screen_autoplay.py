@@ -33423,6 +33423,68 @@ class ScreenAutoPlayer:
             pass
         return bool(self._finish_and_maybe_continue())
 
+    def _hint_capture_health(self, pending, frame, cap_seq=None, now=None,
+                             stall_timeout_s=6.0, retry_interval_s=15.0):
+        """Watch capture liveness, never the user's response time.
+
+        WAIT_USER_MOVE may remain active indefinitely while fresh frames arrive.
+        A stalled/missing capture stream is a separate fault and can request a
+        safe repair without treating normal human inactivity as an error.
+        """
+        try:
+            current = time.monotonic() if now is None else float(now)
+            try:
+                sequence = int(
+                    cap_seq if cap_seq is not None
+                    else getattr(self, "_capture_seq", 0) or 0)
+            except (TypeError, ValueError):
+                sequence = 0
+            previous = pending.get("capture_seq_seen")
+            if frame is not None and sequence > 0 and (
+                    previous is None or sequence > int(previous)):
+                pending["capture_seq_seen"] = sequence
+                pending["capture_progress_at"] = current
+                pending["capture_stalled_since"] = None
+                pending["capture_stall_logged_at"] = 0.0
+                return False
+
+            progress_at = pending.get("capture_progress_at")
+            if progress_at is None:
+                progress_at = current
+                pending["capture_progress_at"] = current
+            stalled_since = pending.get("capture_stalled_since")
+            if stalled_since is None:
+                stalled_since = current
+                pending["capture_stalled_since"] = current
+            stall_age = max(0.0, current - float(progress_at))
+            if stall_age < max(1.0, float(stall_timeout_s)):
+                return False
+
+            last_log = float(pending.get("capture_stall_logged_at", 0.0) or 0.0)
+            if current - last_log >= 8.0:
+                pending["capture_stall_logged_at"] = current
+                self.log(
+                    f"[hint-watchdog] capture stream stale for {stall_age:.1f}s "
+                    f"(last_seq={previous}, current_seq={sequence}); "
+                    "user inactivity is not the timeout condition")
+            last_repair = float(
+                pending.get("capture_repair_requested_at", 0.0) or 0.0)
+            if (last_repair <= 0.0 or current - last_repair >= max(
+                    float(retry_interval_s), float(stall_timeout_s))):
+                pending["capture_repair_requested_at"] = current
+                if self.request_force_repair("hint-capture-stalled"):
+                    self.log(
+                        "[hint-watchdog] queued SAFE_REPAIR because fresh "
+                        "capture frames stopped")
+                    return True
+            return False
+        except Exception as exc:
+            try:
+                self._diag_error("hint", "capture-health", exc)
+            except Exception:
+                pass
+            return False
+
     def _hint_pending_wait(self, frame, cap_seq=None):
                                                                         
                                                                         
@@ -33437,6 +33499,7 @@ class ScreenAutoPlayer:
             pend = getattr(self, "_hint_pending", None)
             if not isinstance(pend, dict):
                 return "waiting"
+            self._hint_capture_health(pend, frame, cap_seq=cap_seq)
             try:
                 if str(self._hint_session().get("state") or "") == "HINT_READY":
                     self._hint_transition("WAITING_HUMAN", "arrow armed")

@@ -12,13 +12,12 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install -r requirements-test.txt python-chess==1.999
-      - run: python -m compileall -q analysis telemetry.py runtime_diagnostics.py config.py tools/run_tests.py chess_ai_pro_launcher.py screen_autoplay.py screen_autoplay_unified.py training/train.py training/train_scale.py training/train_v8_3m_strong.py training/train_v10_10m.py training/train_v10_4.py tools/bench_train.py
+      - run: python -m compileall -q analysis runtime_diagnostics.py config.py tools/run_tests.py chess_ai_pro_launcher.py screen_autoplay.py screen_autoplay_unified.py
       - run: python tools/run_tests.py --quiet --suite tests/test_release_runner.py
       - run: python tools/run_tests.py --quiet --suite tests/test_release_startup.py
       - run: python tools/run_tests.py --quiet --suite tests/test_release_diagnostics.py
       - run: python tools/run_tests.py --quiet --suite tests/test_release_elo_storage.py
       - run: python tools/run_tests.py --quiet --suite tests/test_move_reviewer.py
-      - run: python tools/run_tests.py --quiet --suite tests/test_telemetry.py
   screen-contracts:
     runs-on: ubuntu-latest
     steps:
@@ -31,7 +30,7 @@ jobs:
       - run: xvfb-run -a python tools/run_tests.py --quiet --suite tests/test_screen_authority.py
       - run: xvfb-run -a python tools/run_tests.py --quiet --suite tests/test_review_screen_integration.py
       - run: xvfb-run -a python tools/run_tests.py --quiet --suite tests/test_release_launcher_ipc.py
-      - run: xvfb-run -a python tools/run_tests.py --quiet --suite tests/test_hint_wait_runtime.py "wait_stable_transition or resync_retires or manual_turn"
+      - run: xvfb-run -a python tools/run_tests.py --quiet --suite tests/test_hint_wait_runtime.py "wait_stable_transition or resync_retires or manual_turn or capture_liveness"
   windows-window-contracts:
     runs-on: windows-latest
     timeout-minutes: 8

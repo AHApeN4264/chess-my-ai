@@ -4031,6 +4031,40 @@ class AutoDepthModeTests(unittest.TestCase):
         self.assertIsNone(profile["auto_depth"])
 
 
+
+
+class HintCaptureLivenessTests(unittest.TestCase):
+    def test_human_inactivity_does_not_trigger_repair_when_frames_are_live(self):
+        player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+        player.log = Mock()
+        player._diag_error = Mock()
+        player.request_force_repair = Mock(return_value=True)
+        pending = {}
+        for second in range(0, 121):
+            player._hint_capture_health(
+                pending, frame=object(), cap_seq=second + 1, now=float(second))
+        player.request_force_repair.assert_not_called()
+
+    def test_stalled_capture_requests_one_safe_repair(self):
+        player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+        player.log = Mock()
+        player._diag_error = Mock()
+        player.request_force_repair = Mock(return_value=True)
+        pending = {}
+        player._hint_capture_health(
+            pending, frame=object(), cap_seq=100, now=0.0)
+        player._hint_capture_health(
+            pending, frame=object(), cap_seq=100, now=5.9)
+        player.request_force_repair.assert_not_called()
+        self.assertTrue(player._hint_capture_health(
+            pending, frame=None, cap_seq=100, now=6.1))
+        player.request_force_repair.assert_called_once_with(
+            "hint-capture-stalled")
+        player._hint_capture_health(
+            pending, frame=None, cap_seq=100, now=10.0)
+        player.request_force_repair.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
 ing="utf-8")
