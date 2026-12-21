@@ -36402,6 +36402,11 @@ class ScreenAutoPlayer:
             if ponder_stop is not None:
                 ponder_stop.set()
             if self.hint_mode:
+                pending = getattr(self, "_hint_pending", None)
+                if isinstance(pending, dict):
+                    pending["published"] = False
+                    pending["publish_retry_at"] = 0.0
+                    pending["publish_retry_logged_at"] = 0.0
                 self._hint_retire_arrow(force=True)
                 self._hint_transition("PAUSED", "board window inactive")
             self.log("[screen] Пауза: окно с доской не активно")
