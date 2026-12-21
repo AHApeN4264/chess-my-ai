@@ -423,6 +423,8 @@ class HintWaitRuntimeTests(unittest.TestCase):
         self.assertEqual(payload["prediction_key"]["ponder_generation"], 5)
         self.assertEqual([row["san"] for row in payload["alternatives"]],
                          ["d4", "Nf3", "Nc3"])
+        self.assertEqual([row["san"] for row in payload["opponent_worst_moves"]],
+                         ["Nf3", "d4"])
         self.assertFalse(any("probability" in key for key in payload))
         self.assertEqual(sum("[hint-prediction]" in item for item in logs), 1)
 
@@ -752,6 +754,8 @@ class HintWaitRuntimeTests(unittest.TestCase):
                 self.texts = []
                 self.lines = 0
                 self.polygons = 0
+                self.polygon_fills = []
+                self.polygon_outlines = []
 
             def delete(self, tag):
                 return None
@@ -764,6 +768,8 @@ class HintWaitRuntimeTests(unittest.TestCase):
 
             def create_polygon(self, *args, **kwargs):
                 self.polygons += 1
+                self.polygon_fills.append(kwargs.get("fill"))
+                self.polygon_outlines.append(kwargs.get("outline"))
 
             def create_oval(self, *args, **kwargs):
                 return None
@@ -779,6 +785,9 @@ class HintWaitRuntimeTests(unittest.TestCase):
                 {"uci": "e7e5"}, {"uci": "c7c5"},
                 {"uci": "d7d5"}, {"uci": "f7f5"},
             ],
+            "opponent_worst_moves": [
+                {"uci": "e7e5"}, {"uci": "d7d5"},
+            ],
             "fen": position.fen(),
             "board": [0, 0, 800, 800],
             "flipped": False,
@@ -786,8 +795,13 @@ class HintWaitRuntimeTests(unittest.TestCase):
         arrows = Overlay._prediction_arrows(hint)
         overlay._draw(hint)
         self.assertEqual(len(arrows), 4)
+        self.assertEqual(len(Overlay._opponent_worst_arrows(hint)), 2)
         self.assertEqual(overlay.canvas.texts, [])
         self.assertEqual(overlay.canvas.polygons, 4)
+        self.assertEqual(
+            sum(fill == "#bd79f5" or outline == "#bd79f5"
+                for fill, outline in zip(overlay.canvas.polygon_fills,
+                                         overlay.canvas.polygon_outlines)), 2)
 
     def test_prediction_overlay_status_does_not_draw_old_move(self):
         class Canvas:
