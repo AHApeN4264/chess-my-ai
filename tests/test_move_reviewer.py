@@ -99,6 +99,27 @@ def test_engine_launch_failure_retries_for_next_move(tmp_path, monkeypatch):
         reviewer.close()
 
 
+def test_unexpected_engine_error_does_not_kill_review_worker(tmp_path, monkeypatch):
+    board = chess.Board()
+    first = board.parse_san('e4')
+    second = chess.Move.from_uci('e7e5')
+    engine = Mock()
+    engine.analyse.side_effect = [RuntimeError('unexpected engine failure'),
+                                  _good_analysis(first), _good_analysis(second)]
+    monkeypatch.setattr(chess.engine.SimpleEngine, 'popen_uci', Mock(return_value=engine))
+    reviewer = MoveReviewer('fixture', overlay_path=tmp_path / 'overlay.json')
+    try:
+        assert reviewer.submit(board, first)
+        assert 'RuntimeError' in reviewer.results.get(timeout=3)
+        assert reviewer.results.get(timeout=3).category == 'Best'
+        board.push(first)
+        assert reviewer.submit(board, second)
+        assert reviewer.results.get(timeout=3).category == 'Best'
+        assert reviewer._thread.is_alive()
+    finally:
+        reviewer.close()
+
+
 def _good_analysis(move):
     return dict(pv=[move], score=chess.engine.PovScore(chess.engine.Cp(20), chess.WHITE), depth=14)
 
