@@ -31574,6 +31574,7 @@ class ScreenAutoPlayer:
                 "source": "engine-preview",
                 "piece_center": True,
                 "provisional": True,
+                "confidence_level": "uncertain",
                 "search_elapsed_ms": round(float(elapsed_ms), 1),
                 "fen": position.fen(),
                 "ts": time.time(),
@@ -31694,6 +31695,9 @@ class ScreenAutoPlayer:
                 "source": src,
                 "piece_center": True,
                 "provisional": not bool(_searched),
+                "confidence_level": (
+                    "confident" if bool(_searched) and src == "engine"
+                    and int(depth or 0) > 0 else "uncertain"),
                 "fen": position.fen(),
                 "ts": time.time(),
                 "width": round(float(w), 1),
