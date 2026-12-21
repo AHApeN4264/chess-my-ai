@@ -127,6 +127,7 @@ class MoveReviewer:
         self._finishing = False
         self._engine = None
         self._latest = None
+        self._board_hwnd = None
         self._ownership = acquire(self.journal_path.with_suffix('.lock'))
         try:
             with closing(self._connect()) as db, db:
@@ -249,12 +250,36 @@ class MoveReviewer:
             self.results.put(f'Судья · не удалось удалить временный overlay: {exc}')
         return True
 
-    def publish_status(self, status, *, board_box=None, flipped=False):
+    def publish_status(self, status, *, board_box=None, flipped=False,
+                       board_hwnd=None):
         with self._lock:
-            if self._stop.is_set() or board_box is None:
+            if self._stop.is_set():
                 return
             payload = dict(self._latest or {'kind': 'review_status', 'status': status})
-            payload.update(board=list(board_box), flipped=flipped)
+            if board_box is not None:
+                payload.update(board=list(board_box), flipped=flipped)
+            if board_hwnd is not None:
+                self._board_hwnd = int(board_hwnd)
+            if self._board_hwnd is not None:
+                payload['board_hwnd'] = self._board_hwnd
+            if status:
+                payload['status'] = str(status)
+            payload['visible'] = True
+            if payload.get('board') is None:
+                return
+            _write_atomic(self.overlay_path, json.dumps(payload, ensure_ascii=False))
+
+    def publish_board_hidden(self):
+        with self._lock:
+            if self._stop.is_set():
+                return
+            try:
+                payload = json.loads(self.overlay_path.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                payload = dict(self._latest or {})
+            if payload.get('board') is None:
+                return
+            payload['visible'] = False
             _write_atomic(self.overlay_path, json.dumps(payload, ensure_ascii=False))
 
     def _take(self, db):
