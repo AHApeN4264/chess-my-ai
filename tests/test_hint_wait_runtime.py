@@ -82,6 +82,32 @@ class HintWaitRuntimeTests(unittest.TestCase):
                                     for call in player._publish_hint_sync_result.call_args_list])
         self.assertTrue(player._force_fresh_search)
 
+    def test_manual_sync_sets_user_turn_only_after_verified_live_resync(self):
+        player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+        player.hint_mode = True
+        player._hint_sync_poll_due = 0.0
+        player._consume_hint_turn_sync_request = Mock(return_value={
+            "request_id": "manual-2", "force_own_turn": True})
+        player._publish_hint_sync_result = Mock()
+        player._resync_or_halt = Mock(return_value=True)
+        player.turn_ownership = Mock(return_value={
+            "player_color": "white", "our_turn": False})
+        player._screen_state_verified = True
+        player._turn_uncertain = True
+        player._turn_uncertain_evidence = {"stale": True}
+        player.board = chess.Board()
+        player._hard_reset_coordinator = Mock()
+        player.log = Mock()
+
+        self.assertTrue(player._process_hint_turn_sync_request())
+        self.assertEqual(player.board.turn, chess.WHITE)
+        self.assertFalse(player._turn_uncertain)
+        self.assertTrue(player._force_fresh_search)
+        player._hard_reset_coordinator.assert_called_once_with(
+            "manual-own-turn-request")
+        self.assertIn("forced_own_turn", [
+            call.args[1] for call in player._publish_hint_sync_result.call_args_list])
+
     def test_opponent_waiter_polls_manual_turn_sync_requests(self):
         source = Path(__file__).resolve().parents[1] / "screen_autoplay.py"
         tree = ast.parse(source.read_text(encoding="utf-8"))
@@ -1020,6 +1046,7 @@ class LauncherHintStartTests(unittest.TestCase):
             self.assertTrue(launcher.request_hint_turn_sync())
             payload = json.loads(request_path.read_text(encoding="utf-8"))
             self.assertEqual(payload["request"], "sync_live_turn")
+            self.assertTrue(payload["force_own_turn"])
             self.assertGreater(payload["requested_at"], 0)
             self.assertIn("Перепроверяю", launcher.status.set.call_args.args[0])
 
