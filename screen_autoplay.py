@@ -30499,11 +30499,15 @@ class ScreenAutoPlayer:
                     return False
             except Exception:
                 pass
+            certain = reason in ("only-legal-move", "mate-in-1")
             ok = self._hint_publish(
-                cand, _searched=False, _kind="opponent_prediction")
+                cand, _searched=False, _kind="hint",
+                _confidence_level=("confident" if certain else "uncertain"),
+                _provisional=not certain)
             if ok:
                 self.log(f"[hint] provisional {cand.uci()} "
-                         f"reason={reason}; full search upgrades it")
+                         f"reason={reason}; confident={certain}; "
+                         f"full search rechecks it")
             return bool(ok)
         except Exception:
             return False
@@ -31710,7 +31714,8 @@ class ScreenAutoPlayer:
             self._diag_error("hint", "search-preview", exc)
             return False
 
-    def _hint_publish(self, move, _searched=True, frame=None, _kind=None) -> bool:
+    def _hint_publish(self, move, _searched=True, frame=None, _kind=None,
+                      _confidence_level=None, _provisional=None) -> bool:
         try:
             if not _hint_board_drawable(self):
                 return False
@@ -31798,9 +31803,12 @@ class ScreenAutoPlayer:
                 "depth": depth,
                 "source": src,
                 "piece_center": True,
-                "provisional": not bool(_searched),
+                "provisional": (
+                    not bool(_searched) if _provisional is None
+                    else bool(_provisional)),
                 "confidence_level": (
-                    "confident" if bool(_searched) and src == "engine"
+                    str(_confidence_level) if _confidence_level is not None
+                    else "confident" if bool(_searched) and src == "engine"
                     and int(depth or 0) > 0 else "uncertain"),
                 "fen": position.fen(),
                 "ts": time.time(),
