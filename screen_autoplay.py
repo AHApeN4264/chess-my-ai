@@ -4293,6 +4293,81 @@ def _board_window_in_background(player, hwnd=None):
         return True
 
 
+def _hint_board_drawable(player, hwnd=None):
+    if not _board_window_in_background(player, hwnd):
+        return True
+    target = hwnd or getattr(player, "_detected_board_hwnd", None)
+    if not isinstance(target, int) or target <= 0 or os.name != "nt":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = _win32_user32()
+        if user32 is None:
+            return False
+        handle = wintypes.HWND(target)
+        user32.IsWindow.argtypes = [wintypes.HWND]
+        user32.IsWindow.restype = wintypes.BOOL
+        user32.IsWindowVisible.argtypes = [wintypes.HWND]
+        user32.IsWindowVisible.restype = wintypes.BOOL
+        user32.IsIconic.argtypes = [wintypes.HWND]
+        user32.IsIconic.restype = wintypes.BOOL
+        if (not user32.IsWindow(handle) or not user32.IsWindowVisible(handle)
+                or user32.IsIconic(handle)):
+            return False
+        box_fn = getattr(player, "_input_board_box", None)
+        box = box_fn() if callable(box_fn) else None
+        if not box or len(box) != 4:
+            return False
+        left, top, right, bottom = [int(value) for value in box]
+        if right <= left or bottom <= top:
+            return False
+        target_rect = wintypes.RECT()
+        user32.GetWindowRect.argtypes = [wintypes.HWND,
+                                         ctypes.POINTER(wintypes.RECT)]
+        user32.GetWindowRect.restype = wintypes.BOOL
+        if not user32.GetWindowRect(handle, ctypes.byref(target_rect)):
+            return False
+        if not (right > target_rect.left and left < target_rect.right
+                and bottom > target_rect.top and top < target_rect.bottom):
+            return False
+        style_getter = getattr(user32, "GetWindowLongPtrW", None)
+        if style_getter is None:
+            style_getter = user32.GetWindowLongW
+        style_getter.argtypes = [wintypes.HWND, ctypes.c_int]
+        style_getter.restype = ctypes.c_ssize_t
+        blocked = False
+        target_found = False
+        callback_type = ctypes.WINFUNCTYPE(
+            wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        @callback_type
+        def visit(candidate, _data):
+            nonlocal blocked, target_found
+            value = int(ctypes.cast(candidate, ctypes.c_void_p).value or 0)
+            if value == target:
+                target_found = True
+                return False
+            if (not value or not user32.IsWindowVisible(candidate)
+                    or user32.IsIconic(candidate)
+                    or style_getter(candidate, -20) & 0x20):
+                return True
+            rect = wintypes.RECT()
+            if user32.GetWindowRect(candidate, ctypes.byref(rect)):
+                if (rect.right > left and rect.left < right
+                        and rect.bottom > top and rect.top < bottom):
+                    blocked = True
+                    return False
+            return True
+
+        user32.EnumWindows.argtypes = [callback_type, wintypes.LPARAM]
+        user32.EnumWindows.restype = wintypes.BOOL
+        user32.EnumWindows(visit, 0)
+        return target_found and not blocked
+    except (AttributeError, OSError, TypeError, ValueError):
+        return False
+
+
 def _cursor_park_candidates(board_rect, window_rect, clearance):
     try:
         left, top, right, bottom = [int(value) for value in board_rect]
@@ -30372,7 +30447,7 @@ class ScreenAutoPlayer:
         full search a moment later. Returns True if published.
         """
         try:
-            if not getattr(self, "hint_mode", False) or _board_window_in_background(self):
+            if not getattr(self, "hint_mode", False) or not _hint_board_drawable(self):
                 return False
             if getattr(self, "state", None) != ScreenState.WAIT_OPPONENT:
                 return False
@@ -31194,7 +31269,7 @@ class ScreenAutoPlayer:
 
     def _hint_publish_opponent_prediction(self, position=None) -> bool:
         try:
-            if _board_window_in_background(self) or getattr(self, "_board_window_paused", False):
+            if not _hint_board_drawable(self) or getattr(self, "_board_window_paused", False):
                 return False
             if (bool(getattr(self, "hint_mode", False))
                     and not bool(getattr(
@@ -31500,7 +31575,7 @@ class ScreenAutoPlayer:
         target = position.piece_at(move.to_square)
         if target is not None and target.color == position.turn and not position.is_castling(move):
             return False
-        if (_board_window_in_background(self)
+        if (not _hint_board_drawable(self)
                 or getattr(self, "_board_window_paused", False)
                 or getattr(self, "_turn_uncertain", False)
                 or self.board.fen() != position.fen()):
@@ -31518,7 +31593,7 @@ class ScreenAutoPlayer:
     def _hint_publish_search_preview(self, position, move, info,
                                      elapsed_ms) -> bool:
         try:
-            if not getattr(self, "hint_mode", False) or _board_window_in_background(self):
+            if not getattr(self, "hint_mode", False) or not _hint_board_drawable(self):
                 return False
             if position is None or move is None or move not in position.legal_moves:
                 return False
@@ -31594,7 +31669,7 @@ class ScreenAutoPlayer:
             }
             path = self._hint_path()
             if (path is None or self.board.fen() != position.fen()
-                    or _board_window_in_background(self)):
+                    or not _hint_board_drawable(self)):
                 return False
             tmp = path.with_name(path.name + ".tmp")
             tmp.write_text(json.dumps(payload), encoding="utf-8")
@@ -31608,7 +31683,7 @@ class ScreenAutoPlayer:
 
     def _hint_publish(self, move, _searched=True, frame=None, _kind=None) -> bool:
         try:
-            if _board_window_in_background(self):
+            if not _hint_board_drawable(self):
                 return False
             mon = getattr(self, "_consistency_monitor", None)
             if mon is not None and not mon.allow_hints():
@@ -31717,7 +31792,7 @@ class ScreenAutoPlayer:
             }
             path = self._hint_path()
             if (path is None or self.board.fen() != position.fen()
-                    or _board_window_in_background(self)):
+                    or not _hint_board_drawable(self)):
                 return False
             tmp = path.with_name(path.name + ".tmp")
             tmp.write_text(json.dumps(payload), encoding="utf-8")
@@ -36268,6 +36343,15 @@ class ScreenAutoPlayer:
 
     def _pause_background_board(self, hwnd=None):
         if not _board_window_in_background(self, hwnd):
+            return False
+        if self.hint_mode and _hint_board_drawable(self, hwnd):
+            if getattr(self, "_board_window_paused", False):
+                self._board_window_paused = False
+                self.log(
+                    "[screen] board remains visible; resuming hint display "
+                    "without requiring browser focus")
+                self._hint_transition(
+                    "OBSERVING", "board visible in background")
             return False
         if not getattr(self, "_board_window_paused", False):
             self._board_window_paused = True
