@@ -21590,6 +21590,26 @@ class ScreenAutoPlayer:
                                                 before_piece, now_piece):
             b = saved_board.copy(stack=True)
             b.push(cand)
+            try:
+                candidate_occ = self._best_occupancy_score(b, frame) or {}
+                candidate_proven = bool(
+                    int(candidate_occ.get("diff", 99)) == 0
+                    and int(candidate_occ.get("count_delta", 99)) == 0
+                    and float(candidate_occ.get("jaccard", 0.0)) >= 0.985
+                    and bool(candidate_occ.get("flipped")) == bool(self.flipped))
+            except Exception:
+                candidate_occ = {}
+                candidate_proven = False
+            if not candidate_proven:
+                self.log(
+                    f"[resume] checkpoint one-ply candidate {cand.uci()} "
+                    f"held: live occupancy not exact "
+                    f"(diff={candidate_occ.get('diff', 99)} "
+                    f"count_delta={candidate_occ.get('count_delta', 99)} "
+                    f"jaccard={float(candidate_occ.get('jaccard', 0.0) or 0.0):.3f} "
+                    f"orientation={candidate_occ.get('flipped')}); "
+                    "forcing direct live reconstruction")
+                return False
             if not self._screen_turn_evidence_matches(
                     b, frame, required=not history_certain,
                     source=f"checkpoint+pixel-{cand.uci()}"):
@@ -53465,39 +53485,4 @@ def list_registry_models() -> int:
         from training.evolution import load_state
         st = load_state()
         print(f"champion={st.get('champion')} target={st.get('target')}")
-    except Exception:
-        pass
-    return 0
-
-
-def check_model_compatible(model_id: str) -> tuple:
-    try:
-        from arena.registry import resolve_adapter
-        ad, _ = resolve_adapter(model_id)
-        if ad is None:
-            return False, "unknown model id"
-        try:
-            caps = ad.capabilities() if hasattr(ad, "capabilities") \
-                else {}
-        except Exception:
-            caps = {}
-        try:
-            if not getattr(ad, "ready", False):
-                ad.load()
-        except Exception as exc:
-            return False, f"load failed: {exc}"
-        try:
-            import chess as _ch
-            m = ad.predict_move(_ch.Board())
-            if m not in _ch.Board().legal_moves:
-                return False, "illegal output"
-        except Exception as exc:
-            return False, f"inference failed: {exc}"
-        feats = ",".join(k for k, v in (caps or {}).items() if v) or "none"
-        return True, f"features: {feats}"
-    except Exception as exc:
-        return False, str(exc)
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+    e
