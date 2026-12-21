@@ -26,9 +26,15 @@ def material_verdict(board):
 def reconcile_reconstruction(confirmed, candidate, turn_is_hint=False):
     validation_candidate = candidate
     if candidate is not None and confirmed is not None and turn_is_hint:
-        validation_candidate = candidate.copy(stack=False)
-        validation_candidate.turn = (confirmed.turn if candidate.board_fen() == confirmed.board_fen()
-                                     else not confirmed.turn)
+        turns = ([confirmed.turn] if candidate.board_fen() == confirmed.board_fen()
+                 else [candidate.turn, not candidate.turn,
+                       confirmed.turn, not confirmed.turn])
+        for turn in dict.fromkeys(turns):
+            probe = candidate.copy(stack=False)
+            probe.turn = turn
+            if material_verdict(probe)[0]:
+                validation_candidate = probe
+                break
     plausible, reason = material_verdict(validation_candidate)
     if not plausible:
         return None, reason
@@ -52,6 +58,23 @@ def reconcile_reconstruction(confirmed, candidate, turn_is_hint=False):
             if len(matches) > 1:
                 return None, "ambiguous-legal-transition"
     if not matches:
+        if turn_is_hint:
+            catchups = []
+            for first in confirmed.legal_moves:
+                after_first = confirmed.copy(stack=True)
+                after_first.push(first)
+                for second in after_first.legal_moves:
+                    after_second = after_first.copy(stack=True)
+                    after_second.push(second)
+                    if after_second.board_fen() == candidate.board_fen():
+                        catchups.append((first, second, after_second))
+                        if len(catchups) > 1:
+                            return None, "ambiguous-legal-catchup"
+            if len(catchups) == 1:
+                first, second, after_second = catchups[0]
+                if material_verdict(after_second)[0]:
+                    return after_second, (
+                        f"legal-catchup:{first.uci()},{second.uci()}")
         return None, ("same-turn-difference" if candidate.turn == confirmed.turn
                       else "no-legal-transition")
     move, successor = matches[0]
