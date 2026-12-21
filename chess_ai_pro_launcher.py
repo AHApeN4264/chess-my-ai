@@ -2898,7 +2898,8 @@ class ScreenAutoLauncher:
             return
         self._review_overlay_proc = None
         try:
-            env = dict(os.environ, CHESS_REVIEW_FILE=str(review_path))
+            env = dict(os.environ, CHESS_REVIEW_FILE=str(review_path),
+                       CHESS_OVERLAY_PARENT_PID=str(os.getpid()))
             overlay = Path(__file__).resolve().parent / "gui" / "hint_overlay.py"
             self._review_overlay_proc = subprocess.Popen(
                 [sys.executable, str(overlay), "--review"], env=env,
@@ -3597,7 +3598,7 @@ class ScreenAutoLauncher:
                 return False
             request_id = uuid4().hex
             payload = {"requested_at": time.time(), "request": "sync_live_turn",
-                       "request_id": request_id}
+                       "request_id": request_id, "force_own_turn": True}
             hint_sync_ipc.write_message(request_path, payload)
             self._hint_sync_pending = (request_id, request_path, time.monotonic())
             self._worker_log(
@@ -3627,6 +3628,7 @@ class ScreenAutoLauncher:
                 "received": "Запрос синхронизации получен.",
                 "checking": "Проверяю положение на доске…",
                 "confirmed": "Синхронизация подтверждена: ваш ход.",
+                "forced_own_turn": "Позиция проверена; очередь установлена на ваш ход.",
                 "opponent_turn": "Синхронизация подтверждена: ход соперника.",
                 "unconfirmed_turn": "Очередь хода не подтверждена.",
                 "unconfirmed_position": "Позиция не подтверждена или неоднозначна.",
@@ -3655,6 +3657,7 @@ class ScreenAutoLauncher:
             except Exception:
                 creation = 0
             root, _, env = self._hint_process_environment()
+            env["CHESS_OVERLAY_PARENT_PID"] = str(os.getpid())
             self._hint_proc = subprocess.Popen(
                 [sys.executable, str(ov)], cwd=str(root), env=env,
                 creationflags=creation)
