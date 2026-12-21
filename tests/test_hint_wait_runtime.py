@@ -907,6 +907,20 @@ class HintWaitRuntimeTests(unittest.TestCase):
         }
         self.assertEqual(Overlay._opponent_worst_arrows(hint), [])
 
+    def test_opponent_predictions_are_blue_and_confident_user_moves_stay_green(self):
+        opponent = Overlay._confidence_palette({
+            "kind": "opponent_prediction",
+            "confidence_level": "engine",
+            "confidence": 0.99,
+        })
+        own = Overlay._confidence_palette({
+            "kind": "hint",
+            "confidence_level": "engine",
+            "confidence": 0.99,
+        })
+        self.assertEqual(opponent[0], "#58b9ff")
+        self.assertEqual(own[0], "#2bff4d")
+
     def test_prediction_overlay_status_does_not_draw_old_move(self):
         class Canvas:
             def __init__(self):
