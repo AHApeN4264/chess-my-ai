@@ -104,6 +104,20 @@ class HintWaitRuntimeTests(unittest.TestCase):
         player._set_state(rt.ScreenState.WAIT_STABLE)
         player._hint_retire_arrow.assert_not_called()
 
+    def test_unconfirmed_hint_arrow_survives_resync_cleanup(self):
+        player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+        player._hint_pending = {"fen": chess.Board().fen(), "uci": "e2e4"}
+        player._hint_forecast_signature = "active"
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "hint.json"
+            path.write_text("{}", encoding="utf-8")
+            player._hint_path = lambda: path
+            player._hint_retire_arrow()
+            self.assertTrue(path.exists())
+            self.assertEqual(player._hint_forecast_signature, "active")
+            player._hint_retire_arrow(force=True)
+            self.assertFalse(path.exists())
+
     def player(self, result):
         player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
         player.opponent_poll_interval = 1.0 / PROFILES["165 Hz Ultra"].target_capture_hz
@@ -2043,7 +2057,7 @@ class HintFreshProofTests(unittest.TestCase):
             self.assertTrue(player._pause_background_board())
             self.assertTrue(player._pause_background_board())
             self.assertFalse(player._hint_publish(chess.Move.from_uci("e2e4")))
-        player._hint_retire_arrow.assert_called_once()
+        player._hint_retire_arrow.assert_not_called()
         player._sf_ponder_stop_async.assert_called_once()
         self.assertEqual(player._hint_session()["state"], "PAUSED")
         player._fresh_board_from_screen.assert_not_called()
