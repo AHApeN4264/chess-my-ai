@@ -118,11 +118,10 @@ def _brilliant_sacrifice(engine, board_before, move, mover_score):
     if not cheaper_captures:
         return False
     try:
+        # Analyse every legal reply. A sacrifice is not brilliant if
+        # Stockfish's best response is to decline taking the offered piece.
         reply_info = _validated_analysis(
-            engine.analyse(
-                after, chess.engine.Limit(depth=18, time=2.0),
-                root_moves=cheaper_captures,
-            ),
+            engine.analyse(after, chess.engine.Limit(depth=18, time=2.0)),
             after,
         )
         reply = reply_info["pv"][0]
