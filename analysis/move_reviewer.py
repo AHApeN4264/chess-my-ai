@@ -74,6 +74,18 @@ def _validated_analysis(info, board, required_move=None):
     return info
 
 
+def _material_value(piece_type):
+    """Small stable material scale used only to detect cheaper attackers."""
+    return {
+        chess.PAWN: 1,
+        chess.KNIGHT: 3,
+        chess.BISHOP: 3,
+        chess.ROOK: 5,
+        chess.QUEEN: 9,
+        chess.KING: 100,
+    }.get(piece_type, 100)
+
+
 def _has_cheaper_capture(board_before, move):
     """Cheap prefilter: can a lower-value legal piece capture the moved piece?"""
     if move.promotion or board_before.is_capture(move) or board_before.is_castling(move):
@@ -83,11 +95,11 @@ def _has_cheaper_capture(board_before, move):
         return False
     after = board_before.copy(stack=False)
     after.push(move)
-    victim_value = chess.piece_value(victim.piece_type)
+    victim_value = _material_value(victim.piece_type)
     return any(
         reply.to_square == move.to_square
         and (attacker := after.piece_at(reply.from_square)) is not None
-        and chess.piece_value(attacker.piece_type) < victim_value
+        and _material_value(attacker.piece_type) < victim_value
         for reply in after.legal_moves
     )
 
@@ -113,7 +125,7 @@ def _brilliant_sacrifice(engine, board_before, move, mover_score):
             continue
         attacker = after.piece_at(reply.from_square)
         if attacker is not None and attacker.color == after.turn:
-            if chess.piece_value(attacker.piece_type) < chess.piece_value(victim.piece_type):
+            if _material_value(attacker.piece_type) < _material_value(victim.piece_type):
                 cheaper_captures.append(reply)
     if not cheaper_captures:
         return False
