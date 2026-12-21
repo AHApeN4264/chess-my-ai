@@ -136,7 +136,7 @@ class HintWaitRuntimeTests(unittest.TestCase):
             and node.func.attr == "_process_hint_turn_sync_request"
             for node in ast.walk(waiter)))
 
-    def test_provisional_opponent_hint_is_tagged_as_prediction(self):
+    def test_forced_provisional_hint_is_green_confident_user_hint(self):
         import screen_autoplay as rt
 
         player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
@@ -145,7 +145,7 @@ class HintWaitRuntimeTests(unittest.TestCase):
         player.board = chess.Board()
         player._consistency_monitor = None
         player._detect_instant_move = Mock(
-            return_value=(chess.Move.from_uci("e2e4"), "only-legal"))
+            return_value=(chess.Move.from_uci("e2e4"), "only-legal-move"))
         publish = Mock(return_value=True)
         player._hint_publish = publish
         player.log = lambda _message: None
@@ -154,7 +154,29 @@ class HintWaitRuntimeTests(unittest.TestCase):
             self.assertTrue(player._hint_publish_provisional(player.board))
         publish.assert_called_once_with(
             chess.Move.from_uci("e2e4"), _searched=False,
-            _kind="opponent_prediction")
+            _kind="hint", _confidence_level="confident",
+            _provisional=False)
+
+    def test_memory_provisional_hint_stays_yellow_until_search_confirms(self):
+        import screen_autoplay as rt
+
+        player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+        player.hint_mode = True
+        player.state = rt.ScreenState.WAIT_OPPONENT
+        player.board = chess.Board()
+        player._consistency_monitor = None
+        player._detect_instant_move = Mock(return_value=(None, None))
+        player._memory_lookup = Mock(return_value=(
+            chess.Move.from_uci("e2e4"), "memory-deep", {}))
+        player._hint_publish = Mock(return_value=True)
+        player.log = lambda _message: None
+        with patch("screen_autoplay._board_window_in_background",
+                   return_value=False):
+            self.assertTrue(player._hint_publish_provisional(player.board))
+        player._hint_publish.assert_called_once_with(
+            chess.Move.from_uci("e2e4"), _searched=False,
+            _kind="hint", _confidence_level="uncertain",
+            _provisional=True)
 
     def test_wait_stable_transition_does_not_remove_arrow(self):
         import screen_autoplay as rt
@@ -918,8 +940,14 @@ class HintWaitRuntimeTests(unittest.TestCase):
             "confidence_level": "engine",
             "confidence": 0.99,
         })
+        provisional = Overlay._confidence_palette({
+            "kind": "hint",
+            "confidence_level": "uncertain",
+            "provisional": True,
+        })
         self.assertEqual(opponent[0], "#58b9ff")
         self.assertEqual(own[0], "#2bff4d")
+        self.assertEqual(provisional[0], "#ffd23f")
 
     def test_prediction_overlay_status_does_not_draw_old_move(self):
         class Canvas:
