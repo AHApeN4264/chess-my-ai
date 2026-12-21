@@ -244,6 +244,34 @@ class Overlay:
         except (ValueError, TypeError):
             return []
 
+    @staticmethod
+    def _opponent_worst_arrows(h):
+        try:
+            position = chess.Board(str(h.get("fen") or ""))
+            if h.get("prediction_status") or h.get("prediction_provisional"):
+                return []
+            arrows = []
+            seen = set()
+            rows = list(h.get("opponent_worst_moves") or [])
+            for row in rows[:2]:
+                if not isinstance(row, dict):
+                    continue
+                try:
+                    uci = str(row.get("uci") or "")
+                    move = chess.Move.from_uci(uci)
+                    key = (move.from_square, move.to_square)
+                    if move in position.legal_moves and key not in seen:
+                        centers = Overlay._square_center(
+                            uci, h.get("board"), bool(h.get("flipped")))
+                        if centers is not None:
+                            arrows.append((uci, centers))
+                            seen.add(key)
+                except (ValueError, TypeError):
+                    continue
+            return arrows
+        except (ValueError, TypeError):
+            return []
+
     def _draw(self, h):
         c = self.canvas
         c.delete("all")
@@ -285,7 +313,11 @@ class Overlay:
         w = min(16.0, max(7.0, w))
         if prediction_only:
             colors = ("#35baff", "#2797df", "#2178b5", "#1b5d8c")
+            worst_arrows = self._opponent_worst_arrows(h)
+            worst_centers = {centers for _, centers in worst_arrows}
             for rank, centers in reversed(self._prediction_arrows(h)):
+                if centers in worst_centers:
+                    continue
                 start, end = centers
                 if rank == 0 and h.get("piece_center"):
                     try:
@@ -302,6 +334,15 @@ class Overlay:
                                   outline=colors[rank], width=max(2.0, width * 0.35))
                 else:
                     self._alternative_arrow(c, ax, ay, bx, by, width, colors[rank])
+            for rank, (_, centers) in enumerate(worst_arrows):
+                start, end = centers
+                ax, ay = self._scale_xy(*start, h)
+                bx, by = self._scale_xy(*end, h)
+                width = max(5.0, w * 0.78) if rank == 0 else max(3.0, w * 0.62)
+                if rank == 0:
+                    self._arrow(c, ax, ay, bx, by, width, "#bd79f5", outline="black")
+                else:
+                    self._alternative_arrow(c, ax, ay, bx, by, width, "#bd79f5")
             return
         move_color = "#2bff4d"
         # FROM square highlight: big ring so the source square is obvious.
@@ -343,6 +384,14 @@ class Overlay:
     def _tick(self):
         try:
             h = self._read_hint()
+            visibility_check = getattr(self, "_review_board_visible", None)
+            if (h and h.get("kind") in ("review", "review_status")
+                    and callable(visibility_check)
+                    and not visibility_check(h)):
+                if self._last_key is not None:
+                    self.canvas.delete("all")
+                self._last_key = None
+                h = None
             key = None
             if h:
                 try:
@@ -353,6 +402,9 @@ class Overlay:
                             h.get("fen"), h.get("uci"),
                             h.get("prediction_status"), h.get("prediction_san"),
                             h.get("depth"), tuple(h.get("board") or ()), h.get("flipped"),
+                            tuple(str(row.get("uci") or "")
+                                  for row in list(h.get("opponent_worst_moves") or [])[:2]
+                                  if isinstance(row, dict)),
                             tuple(str(row.get("uci") or row.get("san") or "")
                                   for row in list(h.get("alternatives") or [])[:3]
                                   if isinstance(row, dict)))
@@ -360,7 +412,8 @@ class Overlay:
                         key = (h.get("kind"), h.get("status"), h.get("fen"),
                                h.get("played_uci"), h.get("best_uci"), h.get("rating"),
                                h.get("category"), h.get("detail"), h.get("better_line"),
-                               tuple(h.get("board") or ()), h.get("flipped"))
+                               tuple(h.get("board") or ()), h.get("flipped"),
+                               h.get("visible", True), h.get("board_hwnd"))
                     else:
                         key = (h.get("uci"), h.get("fen"), h.get("ts"))
                 except Exception:
@@ -395,8 +448,37 @@ class ReviewOverlay(Overlay):
         except (KeyError, OSError, ValueError):
             return None
 
+    @staticmethod
+    def _review_board_visible(h):
+        if h.get("visible") is False:
+            return False
+        try:
+            hwnd = int(h.get("board_hwnd") or 0)
+        except (TypeError, ValueError):
+            return True
+        if hwnd <= 0 or os.name != "nt":
+            return True
+        try:
+            import ctypes
+            from ctypes import wintypes
+            user32 = ctypes.windll.user32
+            handle = wintypes.HWND(hwnd)
+            user32.IsWindow.argtypes = [wintypes.HWND]
+            user32.IsWindow.restype = wintypes.BOOL
+            user32.IsWindowVisible.argtypes = [wintypes.HWND]
+            user32.IsWindowVisible.restype = wintypes.BOOL
+            user32.IsIconic.argtypes = [wintypes.HWND]
+            user32.IsIconic.restype = wintypes.BOOL
+            return bool(user32.IsWindow(handle)
+                        and user32.IsWindowVisible(handle)
+                        and not user32.IsIconic(handle))
+        except (AttributeError, OSError):
+            return True
+
     def _draw(self, h):
         self.canvas.delete("all")
+        if not self._review_board_visible(h):
+            return
         if h.get("kind") == "review_status":
             try:
                 left, top, right, _bottom = [float(value) for value in h["board"]]
@@ -404,16 +486,20 @@ class ReviewOverlay(Overlay):
                 rx, _ = self._scale_xy(right, top, h)
                 width = max(220.0, rx - lx)
                 center_x = (lx + rx) / 2.0
-                top_y = max(8.0, board_top - 62.0)
+                top_y = max(8.0, board_top - 70.0)
                 box_width = min(620.0, width)
                 self.canvas.create_rectangle(
                     center_x - box_width / 2.0, top_y,
-                    center_x + box_width / 2.0, top_y + 48.0,
+                    center_x + box_width / 2.0, top_y + 58.0,
                     fill="#171717", outline="#d4b575", width=2)
                 self.canvas.create_text(
-                    center_x, top_y + 24.0,
-                    text=str(h.get("status") or "Судья подключён"),
+                    center_x, top_y + 17.0, text="Судья · наблюдение партии",
                     fill="#e5c88d", font=("Segoe UI", 12, "bold"),
+                    width=box_width - 18, justify="center")
+                self.canvas.create_text(
+                    center_x, top_y + 40.0,
+                    text=str(h.get("status") or "Судья подключён"),
+                    fill="#efede8", font=("Segoe UI", 10),
                     width=box_width - 18, justify="center")
                 return
             except (KeyError, TypeError, ValueError):
@@ -438,7 +524,7 @@ class ReviewOverlay(Overlay):
             rx, _ = self._scale_xy(right, top, h)
             width = max(220.0, rx - lx)
             center_x = (lx + rx) / 2.0
-            top_y = max(8.0, board_top - 62.0)
+            top_y = max(8.0, board_top - 80.0)
             rating = int(h.get("rating", 0))
             category = str(h.get("category") or "Оценка")
             headline = f"Судья: {rating}/10 · {category}"
@@ -448,7 +534,7 @@ class ReviewOverlay(Overlay):
             box_width = min(620.0, width)
             self.canvas.create_rectangle(
                 center_x - box_width / 2.0, top_y,
-                center_x + box_width / 2.0, top_y + 52.0,
+                center_x + box_width / 2.0, top_y + 68.0,
                 fill="#171717", outline="#d4b575", width=2)
             self.canvas.create_text(
                 center_x, top_y + 15.0, text=headline, fill="#e5c88d",
@@ -458,6 +544,12 @@ class ReviewOverlay(Overlay):
                 center_x, top_y + 37.0, text=second, fill="#efede8",
                 font=("Segoe UI", 10), width=box_width - 18,
                 justify="center")
+            status = str(h.get("status") or "")
+            if status:
+                self.canvas.create_text(
+                    center_x, top_y + 56.0, text=status, fill="#b9c2c9",
+                    font=("Segoe UI", 9), width=box_width - 18,
+                    justify="center")
         except (KeyError, ValueError, TypeError):
             return
 
