@@ -306,7 +306,7 @@ class ScreenState:
 STATE_TIMEOUTS = {
     ScreenState.SEARCH_BOARD: 120.0,
     ScreenState.SYNC_POSITION: 30.0,
-    ScreenState.WAIT_STABLE: 10.0,
+    ScreenState.WAIT_STABLE: 5.0,
     ScreenState.WAIT_OPPONENT: 3600.0,
     ScreenState.WAIT_USER_MOVE: 3600.0,
     ScreenState.THINK: 60.0,
@@ -16350,9 +16350,9 @@ class ScreenAutoPlayer:
             if due > 0.0 and current >= due:
                 return "screen-refresh-exception"
             entered = float(getattr(self, "_state_entered", current) or current)
-            timeout = min(4.0, float(STATE_TIMEOUTS.get(
-                ScreenState.WAIT_STABLE, 10.0)))
-            if current - entered > timeout:
+            timeout = min(5.0, float(STATE_TIMEOUTS.get(
+                ScreenState.WAIT_STABLE, 5.0)))
+            if current - entered >= timeout:
                 return "wait-stable-timeout"
         except Exception:
             return None
@@ -36244,6 +36244,11 @@ class ScreenAutoPlayer:
             return False
         if not getattr(self, "_board_window_paused", False):
             self._board_window_paused = True
+            if getattr(self, "state", None) == ScreenState.WAIT_STABLE:
+                self._set_state(ScreenState.RESYNC)
+                self.log(
+                    "[state-watchdog] WAIT_STABLE ended because board window "
+                    "became inactive; waiting in RESYNC until it returns")
             self._sf_ponder_stop_async()
             ponder_stop = getattr(self, "_ponder_stop", None)
             if ponder_stop is not None:
@@ -51173,6 +51178,8 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                                     f"attempt="
                                     f"{self._wait_stable_watchdog_attempts}")
                                 self._wait_stable_recovery_due_at = 0.0
+                                if _recovery_reason == "wait-stable-timeout":
+                                    self._set_state(ScreenState.RESYNC)
                                 recovered = self._resync_or_halt(_recovery_reason)
                                 if not recovered:
                                     current_state = getattr(self, "state", None)
