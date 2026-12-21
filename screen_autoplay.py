@@ -31238,6 +31238,27 @@ class ScreenAutoPlayer:
                 str(row.get("uci") or "")))
             alternatives = [row for row in alternative_rows
                             if row.get("uci") != move.uci()][:3]
+            scored_replies = [row for row in alternative_rows
+                              if row.get("score_cp") is not None
+                              and int(row.get("depth") or 0) > 0]
+            opponent_worst_moves = []
+            if scored_replies:
+                deepest = max(int(row.get("depth") or 0)
+                              for row in scored_replies)
+                comparable = [row for row in scored_replies
+                              if int(row.get("depth") or 0) >= deepest - 3]
+                comparable.sort(key=lambda row: (
+                    -int(row.get("score_cp") or 0),
+                    -int(row.get("depth") or 0),
+                    str(row.get("uci") or "")))
+                worst_score = int(comparable[0].get("score_cp") or 0)
+                opponent_worst_moves = [
+                    {"uci": row["uci"], "san": row["san"],
+                     "score_cp": int(row["score_cp"]),
+                     "depth": int(row["depth"])}
+                    for row in comparable[:2]
+                    if worst_score - int(row.get("score_cp") or 0) <= 35
+                ]
             if score_cp is None:
                 for row in alternative_rows:
                     if row.get("uci") == move.uci():
@@ -31303,6 +31324,7 @@ class ScreenAutoPlayer:
                     "engine" if source in ("stockfish-line", "stockfish-ponder",
                                            "engine-pv") else "developing"),
                 "alternatives": alternatives,
+                "opponent_worst_moves": opponent_worst_moves,
                 "game_id": game_id,
                 "revision": revision,
                 "prediction_generation": prediction_generation,
