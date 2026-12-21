@@ -449,6 +449,8 @@ class Overlay:
 
     @staticmethod
     def _confidence_palette(h):
+        if h.get("kind") == "opponent_prediction":
+            return ("#58b9ff", "#4ca4e8", "#3987c9", "#2f6798")
         level = str(h.get("confidence_level") or "").strip().lower()
         try:
             confidence = float(h.get("confidence"))
@@ -554,6 +556,7 @@ class Overlay:
                 pf, pt = ponder_centers
             if pf and pt:
                 confidence_payload = {
+                    "kind": "opponent_prediction",
                     "confidence_level": h.get("ponder_confidence_level"),
                     "confidence": h.get("ponder_confidence"),
                     "provisional": h.get("ponder_prediction_provisional", True),
