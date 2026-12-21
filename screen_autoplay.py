@@ -16349,6 +16349,10 @@ class ScreenAutoPlayer:
             except Exception:
                 pass
             if state == ScreenState.GAME_OVER:
+                try:
+                    self._hint_retire_arrow(force=True)
+                except Exception:
+                    pass
                 reviewer = getattr(self, "_move_review", None)
                 if reviewer is not None:
                     try:
@@ -31440,7 +31444,6 @@ class ScreenAutoPlayer:
             position = self.board.copy(stack=False)
             if not self._hint_move_screen_verified(
                     position, move, frame=frame, confirm=True):
-                self._hint_retire_arrow()
                 return False
             p1 = self._hint_piece_center_xy(move.from_square, frame)
             p2 = self._hint_square_xy(move.to_square)
@@ -32637,7 +32640,7 @@ class ScreenAutoPlayer:
                 self._diag_error("hint", "handoff", exc, u)
                 self._opponent_handoff = None
                 self.baseline = self._get_current_sample()
-            self._hint_retire_arrow()
+            self._hint_retire_arrow(force=True)
             self._hint_pending = None
             try:
                 _fen_before = str((pend or {}).get("fen") or "")
@@ -33901,13 +33904,11 @@ class ScreenAutoPlayer:
         except Exception:
             pass
 
-    def _hint_retire_arrow(self) -> None:
-        """Remove the displayed arrow file WITHOUT touching waiter
-        state. Use when the board changed under a published arrow:
-        the arrow belongs to the old position (and may look illegal
-        now) and its paint only pollutes detection. Never call
-        _hint_clear() here — it would wipe _hint_pending mid-wait."""
+    def _hint_retire_arrow(self, *, force=False) -> None:
         try:
+            if not force and isinstance(
+                    getattr(self, "_hint_pending", None), dict):
+                return
             path = self._hint_path()
             if path is not None and path.exists():
                 path.unlink()
@@ -36020,7 +36021,6 @@ class ScreenAutoPlayer:
             if ponder_stop is not None:
                 ponder_stop.set()
             if self.hint_mode:
-                self._hint_retire_arrow()
                 self._hint_transition("PAUSED", "board window inactive")
             self.log("[screen] Пауза: окно с доской не активно")
         return True
@@ -36049,7 +36049,10 @@ class ScreenAutoPlayer:
             return False
         self.baseline = baseline
         self._opponent_handoff = None
-        self._hint_pending = None
+        _pending = getattr(self, "_hint_pending", None)
+        if isinstance(_pending, dict) and str(_pending.get("fen") or "") != self.board.fen():
+            self._hint_pending = None
+            self._hint_retire_arrow(force=True)
         self._force_fresh_search = True
         self._searched_revision = None
         self._wait_stable_recovery_due_at = 0.0
