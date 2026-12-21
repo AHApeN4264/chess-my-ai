@@ -325,8 +325,7 @@ class MoveReviewer:
                 item = _evaluate(engine, board.copy(stack=True), move)
                 identity = engine.id
                 version = identity.get('name') if isinstance(identity, dict) else None
-            except (OSError, chess.engine.EngineError, TimeoutError, ValueError,
-                    KeyError, TypeError, IndexError) as exc:
+            except Exception as exc:
                 self._release_engine(self._take_engine())
                 if self._stop.is_set():
                     break
