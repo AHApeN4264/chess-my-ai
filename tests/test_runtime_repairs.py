@@ -408,3 +408,57 @@ class SiteRaceRepairs(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ManualForceRepairContracts(unittest.TestCase):
+    def test_force_repair_request_is_queued_without_clicking(self):
+        player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+        player.stop_event = threading.Event()
+        player._force_repair_event = threading.Event()
+        player._force_repair_lock = threading.RLock()
+        player.log = Mock()
+        self.assertTrue(player.request_force_repair("test-button"))
+        self.assertTrue(player._force_repair_event.is_set())
+        player.log.assert_called_once()
+        self.assertFalse(player._repair_must_wait_for_input_transaction(
+            "WAIT_USER_MOVE"))
+        self.assertTrue(player._repair_must_wait_for_input_transaction(
+            "EXECUTE_MOVE"))
+
+    def test_force_repair_waits_for_an_input_transaction(self):
+        player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+        player.stop_event = threading.Event()
+        player._force_repair_event = threading.Event()
+        player._force_repair_lock = threading.RLock()
+        player._force_repair_event.set()
+        player.state = "EXECUTE_MOVE"
+        player.log = Mock()
+        self.assertFalse(player._process_force_repair_request())
+        self.assertTrue(player._force_repair_event.is_set())
+
+    def test_unproven_manual_repair_stays_in_safe_hold(self):
+        player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+        player.stop_event = threading.Event()
+        player._force_repair_event = threading.Event()
+        player._force_repair_lock = threading.RLock()
+        player._force_repair_event.set()
+        player._force_repair_reason = "fixture"
+        player._force_repair_attempts = 0
+        player.state = "WAIT_USER_MOVE"
+        player.board = chess.Board()
+        player._screen_state_verified = False
+        player._screen_state_proof = "unverified"
+        player._resync_or_halt = Mock(return_value=False)
+        player._force_board_redetect = Mock(return_value=False)
+        player._set_state = Mock()
+        player._publish_status = Mock()
+        player._mark_progress = Mock()
+        player.log = Mock()
+        self.assertTrue(player._process_force_repair_request())
+        self.assertFalse(player._screen_state_verified)
+        self.assertEqual(player._screen_state_proof, "manual-repair-unresolved")
+        self.assertTrue(any(
+            "REPAIR_FAILED" in call.args[0]
+            for call in player.log.call_args_list
+        ))
+        player._resync_or_halt.assert_called_once_with("manual-force-repair")

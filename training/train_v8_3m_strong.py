@@ -609,14 +609,14 @@ def train(args):
         batch_size=batch_size,
         shuffle=True,
         num_workers=0,
-        pin_memory=(device == "cuda"),
+        pin_memory=(device == "cuda" and torch.cuda.is_available()),
     )
     val_loader = DataLoader(
         V8Dataset(val_rows),
         batch_size=batch_size,
         shuffle=False,
         num_workers=0,
-        pin_memory=(device == "cuda"),
+        pin_memory=(device == "cuda" and torch.cuda.is_available()),
     )
 
     best_metric = float("inf")
@@ -954,4 +954,10 @@ if __name__ == "__main__":
         args.epochs = min(args.epochs, int(os.environ.get("CHESSNNUE_BOOTSTRAP_EPOCHS", "3")))
         args.checkpoint_every = 1
 
+    try:
+        from telemetry import start_session, report_stage
+        start_session("training/train_v8_3m_strong.py")
+        report_stage("training_started", "training", component="training/train_v8_3m_strong.py")
+    except Exception:
+        pass
     train(args)

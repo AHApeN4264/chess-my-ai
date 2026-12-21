@@ -7434,32 +7434,27 @@ class RealtimeController:
             return False
         reviewer = getattr(player, "_move_review", None)
         if reviewer is not None:
+            # A game review is side-agnostic: every verified ply is a review
+            # input, including the opponent's reply. The autoplay color must
+            # never filter the judge's journal.
             position = source_tracker.board
             mover = "white" if position.turn else "black"
-            if getattr(player, "side", None) in (mover, "both"):
-                try:
-                    board_box = player._input_board_box()
-                except Exception:
-                    board_box = None
-                reviewer.submit(position.copy(stack=True), transition.move,
-                                board_box=board_box,
-                                flipped=bool(getattr(player, "flipped", False)))
-                try:
-                    player.log(
-                        f"[move-review] queued confirmed move="
-                        f"{position.san(transition.move)} "
-                        f"uci={transition.move.uci()} "
-                        f"side={mover} ply={position.ply() + 1}")
-                except Exception:
-                    pass
-            else:
-                try:
-                    player.log(
-                        f"[move-review] confirmed move ignored by side filter "
-                        f"move={transition.move.uci()} mover={mover} "
-                        f"configured_side={getattr(player, 'side', None)}")
-                except Exception:
-                    pass
+            try:
+                board_box = player._input_board_box()
+            except Exception:
+                board_box = None
+            queued = reviewer.submit(
+                position.copy(stack=True), transition.move,
+                board_box=board_box,
+                flipped=bool(getattr(player, "flipped", False)))
+            try:
+                player.log(
+                    f"[move-review] {'queued' if queued else 'duplicate-or-closed'} "
+                    f"confirmed move={position.san(transition.move)} "
+                    f"uci={transition.move.uci()} side={mover} "
+                    f"ply={position.ply() + 1}")
+            except Exception:
+                pass
             player.move_count += 1
             player._publish_status()
             self._last_commit_reason = CommitStatus.SUCCESS
@@ -14369,6 +14364,69 @@ class RealtimeController:
                 player.request_stop("game-over")
         return True
 
+    def _force_repair_step(self):
+        player = self.player
+        event = getattr(player, "_force_repair_event", None)
+        if event is None or not event.is_set():
+            return False
+        if player._repair_must_wait_for_input_transaction(
+                getattr(player, "state", "")):
+            return False
+        event.clear()
+        reason = str(getattr(player, "_force_repair_reason", "manual") or "manual")
+        player._force_repair_attempts = int(
+            getattr(player, "_force_repair_attempts", 0) or 0) + 1
+        started = time.monotonic()
+        player.log(
+            f"[repair] REPAIRING attempt={player._force_repair_attempts} "
+            f"reason={reason}; realtime input paused")
+        player._screen_state_verified = False
+        player._screen_state_proof = "manual-force-repair-pending"
+        try:
+            player._set_state(ScreenState.RESYNC)
+        except Exception:
+            pass
+        try:
+            self.broker.request_full_frame()
+        except Exception:
+            pass
+        repaired = self._reconcile_ambiguous_screen("manual-force-repair")
+        if not repaired:
+            try:
+                if player._force_board_redetect("manual-force-repair"):
+                    self.broker.request_full_frame()
+                    repaired = self._reconcile_ambiguous_screen(
+                        "manual-force-repair-after-redetect")
+            except Exception as exc:
+                player.log(
+                    f"[repair] redetection failed: "
+                    f"{type(exc).__name__}: {str(exc)[:160]}")
+        if repaired:
+            repaired = self._initialize_until_ready("manual-force-repair")
+        proven = bool(
+            repaired
+            and getattr(player, "_screen_state_verified", False)
+            and getattr(getattr(self, "tracker", None), "board", None) is not None
+        )
+        elapsed = time.monotonic() - started
+        if proven:
+            self._mark_progress("manual-force-repair")
+            player.log(
+                f"[repair] REPAIRED elapsed={elapsed:.2f}s "
+                f"proof={getattr(player, '_screen_state_proof', None)} "
+                f"fen={player.board.fen()}")
+        else:
+            player._screen_state_verified = False
+            player._screen_state_proof = "manual-repair-unresolved"
+            player.log(
+                f"[repair] REPAIR_FAILED elapsed={elapsed:.2f}s; "
+                "SAFE_HOLD active, no clicks until board proof returns")
+        try:
+            player._publish_status(force=True)
+        except Exception:
+            pass
+        return True
+
     def _initialize_until_ready(self, context):
         player = self.player
         started = time.monotonic()
@@ -14580,6 +14638,8 @@ class RealtimeController:
         failure_since = None
         try:
             while not player.stop_event.is_set():
+                if self._force_repair_step():
+                    continue
                 hwnd = getattr(self, "board_hwnd", None)
                 if _board_window_in_background(player, hwnd):
                     player._pause_background_board(hwnd)
@@ -15497,6 +15557,11 @@ class ScreenAutoPlayer:
         self._failed_clicks = 0
         self._resyncs = 0
         self.stop_event = threading.Event()
+        self._force_repair_event = threading.Event()
+        self._force_repair_lock = threading.RLock()
+        self._force_repair_reason = None
+        self._force_repair_requested_at = 0.0
+        self._force_repair_attempts = 0
         self.sct = mss.MSS()
 
 
@@ -16031,7 +16096,13 @@ class ScreenAutoPlayer:
                     delays = ", ".join(f"{row['stage']} {row['max_ms']}ms" for row in slow[:4]) or "нет"
                     self.log(f"[problem-summary] state={state} progress_age={progress_age}s "
                              f"issues={reasons} slow={delays} long_wait={context['long_internal_wait']}")
-                self.log("[problem-report] " + json.dumps(report, ensure_ascii=False, default=_json_report_value, sort_keys=True))
+                # Full diagnostic payloads belong in the structured report files.
+                # Keep the interactive terminal concise unless verbose diagnostics
+                # were explicitly requested or the final report is being written.
+                if (force or os.environ.get("CHESS_VERBOSE_PROBLEM_REPORT", "0") == "1"):
+                    self.log("[problem-report] " + json.dumps(
+                        report, ensure_ascii=False, default=_json_report_value,
+                        sort_keys=True))
         except Exception:
             pass
 
@@ -16478,6 +16549,108 @@ class ScreenAutoPlayer:
             "prove piece placement, side to move, castling or en-passant state; "
             "no more input; confirm the live position manually before restarting")
         self._set_state(ScreenState.STOPPED)
+
+    def request_force_repair(self, reason: str = "launcher-button") -> bool:
+        """Queue a safe live-position repair; never authorise clicks by itself."""
+        if getattr(self, "stop_event", None) is not None and self.stop_event.is_set():
+            return False
+        lock = getattr(self, "_force_repair_lock", None)
+        if lock is None:
+            self._force_repair_lock = threading.RLock()
+            lock = self._force_repair_lock
+        with lock:
+            already_pending = bool(
+                getattr(self, "_force_repair_event", None)
+                and self._force_repair_event.is_set())
+            self._force_repair_reason = str(reason or "manual")[:96]
+            self._force_repair_requested_at = time.monotonic()
+            if not already_pending:
+                self._force_repair_event.set()
+        if not already_pending:
+            self.log(
+                f"[repair] FORCE_REPAIR requested reason={self._force_repair_reason}; "
+                "input will remain blocked until fresh board proof")
+        return True
+
+    @staticmethod
+    def _repair_must_wait_for_input_transaction(state):
+        name = str(getattr(state, "value", state) or "").upper()
+        return name in {
+            "EXECUTE_MOVE", "VERIFY_OWN_MOVE", "PRE_CLICK_VERIFY",
+            "REALTIME_INPUT", "REALTIME_VERIFY", "REALTIME_INPUT_PENDING",
+            "REALTIME_VERIFY_PENDING",
+        }
+
+    def _process_force_repair_request(self):
+        event = getattr(self, "_force_repair_event", None)
+        if event is None or not event.is_set():
+            return False
+        if self._repair_must_wait_for_input_transaction(
+                getattr(self, "state", "")):
+            return False
+        event.clear()
+        self._force_repair_attempts = int(
+            getattr(self, "_force_repair_attempts", 0) or 0) + 1
+        reason = str(getattr(self, "_force_repair_reason", "manual") or "manual")
+        started = time.monotonic()
+        self.log(
+            f"[repair] REPAIRING attempt={self._force_repair_attempts} "
+            f"reason={reason}; pausing input and validating live position")
+        self._screen_state_verified = False
+        self._screen_state_proof = "manual-force-repair-pending"
+        try:
+            self._set_state(ScreenState.RESYNC)
+        except Exception:
+            pass
+        repaired = False
+        try:
+            repaired = bool(self._resync_or_halt("manual-force-repair"))
+        except Exception as exc:
+            self.log(
+                f"[repair] live reconciliation failed: "
+                f"{type(exc).__name__}: {str(exc)[:180]}")
+        if not repaired or not bool(getattr(self, "_screen_state_verified", False)):
+            try:
+                if self._force_board_redetect("manual-force-repair"):
+                    repaired = bool(
+                        self._resync_or_halt("manual-force-repair-after-redetect"))
+            except Exception as exc:
+                self.log(
+                    f"[repair] geometry refresh failed: "
+                    f"{type(exc).__name__}: {str(exc)[:180]}")
+        proven = False
+        try:
+            proven = bool(
+                repaired
+                and self.board is not None
+                and self.board.is_valid()
+                and getattr(self, "_screen_state_verified", False)
+                and str(getattr(self, "_screen_state_proof", "") or "")
+                not in ("manual-force-repair-pending", "manual-repair-unresolved")
+            )
+        except Exception:
+            proven = False
+        elapsed = time.monotonic() - started
+        if proven:
+            self._mark_progress("manual-force-repair")
+            self.log(
+                f"[repair] REPAIRED elapsed={elapsed:.2f}s "
+                f"proof={self._screen_state_proof} fen={self.board.fen()}")
+        else:
+            self._screen_state_verified = False
+            self._screen_state_proof = "manual-repair-unresolved"
+            try:
+                self._set_state(ScreenState.RESYNC)
+            except Exception:
+                pass
+            self.log(
+                f"[repair] REPAIR_FAILED elapsed={elapsed:.2f}s; "
+                "board proof unavailable; SAFE_HOLD active, no clicks")
+        try:
+            self._publish_status(force=True)
+        except Exception:
+            pass
+        return True
 
     def request_stop(self, reason: str = "stop"):
         self._stop_reason = str(reason)
@@ -28521,6 +28694,110 @@ class ScreenAutoPlayer:
                 return flipped
         return None
 
+    def _try_recalibrate_trusted_theme(
+            self, frame_bgra, current_theme, feats_v, energies_v, rels_v,
+            capture_seq=None):
+        """Rebase a palette signature only after three exact live-board proofs."""
+        try:
+            board = getattr(self, "board", None)
+            rec = getattr(self, "recognizer", None)
+            if (board is None or not board.is_valid() or rec is None
+                    or not rec.calibrated_startpos
+                    or not bool(getattr(self, "_screen_state_verified", False))
+                    or self.sampler is None or self.geom is None
+                    or capture_seq is None):
+                return False
+            seq = int(capture_seq)
+            if seq <= 0:
+                return False
+            occupancy_maps = self._screen_occupancy_sets(frame_bgra)
+            live = occupancy_maps.get(bool(self.flipped))
+            if live is None:
+                return False
+            expected_occupied = set(board.piece_map().keys())
+            if set(live[0]) != expected_occupied:
+                self._theme_recalibration_candidate = None
+                return False
+
+            image_sample = self.sampler.piece_square_images(frame_bgra)
+            images_v = {
+                (r, col): image_sample.get(
+                    ScreenSampler.visual_to_square(r, col, bool(self.sampler.flipped)))
+                for r, col in feats_v
+            }
+            verdicts_v = rec.classify(
+                feats_v, energies_v, rels_v, images_v, capture_seq=seq)
+            labels = {}
+            for (r, col), verdict in verdicts_v.items():
+                square = ScreenSampler.visual_to_square(
+                    r, col, bool(self.flipped))
+                labels[square] = verdict
+            if len(labels) != 64:
+                self._theme_recalibration_candidate = None
+                return False
+
+            for square in chess.SQUARES:
+                piece = board.piece_at(square)
+                expected = piece.symbol() if piece is not None else "empty"
+                verdict = labels.get(square)
+                if (verdict is None
+                        or str(getattr(verdict, "label", "")) != expected
+                        or float(getattr(verdict, "confidence", 0.0) or 0.0) < 0.82):
+                    self._theme_recalibration_candidate = None
+                    return False
+
+            roi = self._board_roi_gray(frame_bgra)
+            if roi is None:
+                return False
+            previous = getattr(self, "_theme_recalibration_candidate", None)
+            if (not isinstance(previous, dict)
+                    or previous.get("theme") != current_theme
+                    or int(previous.get("last_seq", 0) or 0) >= seq):
+                candidate = {
+                    "theme": current_theme, "hits": 1, "last_seq": seq,
+                    "roi": roi.copy(),
+                }
+            else:
+                old_roi = previous.get("roi")
+                if (old_roi is None or getattr(old_roi, "shape", None) !=
+                        getattr(roi, "shape", None)):
+                    delta = 999.0
+                else:
+                    delta = float(np.mean(cv2.absdiff(roi, old_roi)))
+                if delta <= 3.5:
+                    hits = int(previous.get("hits", 0) or 0) + 1
+                else:
+                    hits = 1
+                candidate = {
+                    "theme": current_theme, "hits": hits, "last_seq": seq,
+                    "roi": roi.copy(),
+                }
+            self._theme_recalibration_candidate = candidate
+            if int(candidate["hits"]) < 3:
+                return False
+
+            self._recognizer_theme_sig = current_theme
+            try:
+                rec.reset_temporal_history()
+            except Exception:
+                pass
+            self._theme_recalibration_candidate = None
+            try:
+                self._persist_recognizer()
+            except Exception:
+                pass
+            self.log(
+                "[vision] trusted theme recalibration accepted after "
+                f"{candidate['hits']} fresh stable frames; "
+                "live occupancy + all 64 piece labels match trusted FEN")
+            return True
+        except Exception as exc:
+            try:
+                self._diag_error("vision", "trusted-theme-recalibration", exc)
+            except Exception:
+                pass
+            return False
+
     def _reconstruct(self, frame_bgra, turn: bool, capture_seq=None):
         from screen_vision import Reconstruction
         if _board_window_in_background(self):
@@ -28592,20 +28869,25 @@ class ScreenAutoPlayer:
                 getattr(self, "_recognizer_theme_sig", "") or ""))
             if not recognizer_theme or not self._recognizer_theme_same(
                     recognizer_theme, current_theme):
-                self._last_reconstruction_failure = "recognizer-theme-mismatch"
-                _emit_runtime_diagnostic(
-                    self, "SCREEN-0002", "WARNING", "recognition-theme",
-                    "recognizer-theme-mismatch",
-                    {"geometry": (str(self.geom) if self.geom is not None else None),
-                     "saved_theme": recognizer_theme,
-                     "observed_theme": current_theme,
-                     "theme_medians": getattr(self, "_last_theme_dbg", None)},
-                    "hold position adoption and retry on fresh stable frames; do not recalibrate from this frame",
-                    interval_s=15.0)
-                self._publish_vision_debug_snapshot(
-                    frame_bgra, {}, bool(self.flipped), turn, None,
-                    "recognizer-theme-mismatch")
-                return Reconstruction(None, 0.0, False, "recognizer-theme-mismatch", [])
+                if (not shape_mode and self._try_recalibrate_trusted_theme(
+                        frame_bgra, current_theme, feats_v, energies_v, rels_v,
+                        capture_seq=capture_seq)):
+                    recognizer_theme = current_theme
+                else:
+                    self._last_reconstruction_failure = "recognizer-theme-mismatch"
+                    _emit_runtime_diagnostic(
+                        self, "SCREEN-0002", "WARNING", "recognition-theme",
+                        "recognizer-theme-mismatch",
+                        {"geometry": (str(self.geom) if self.geom is not None else None),
+                         "saved_theme": recognizer_theme,
+                         "observed_theme": current_theme,
+                         "theme_medians": getattr(self, "_last_theme_dbg", None)},
+                        "hold position adoption and retry on fresh stable frames; do not recalibrate from this frame",
+                        interval_s=15.0)
+                    self._publish_vision_debug_snapshot(
+                        frame_bgra, {}, bool(self.flipped), turn, None,
+                        "recognizer-theme-mismatch")
+                    return Reconstruction(None, 0.0, False, "recognizer-theme-mismatch", [])
         image_sample = (self.sampler.piece_shape_images(frame_bgra)
                         if shape_mode
                         else self.sampler.piece_square_images(frame_bgra))
@@ -51296,6 +51578,8 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
 
 
                     self._apply_pending_model_switch()
+                    if self._process_force_repair_request():
+                        continue
                     if self.state == ScreenState.WAIT_STABLE:
                         _now_wd = time.monotonic()
                         _state_age = _now_wd - getattr(
@@ -53747,4 +54031,9 @@ def check_model_compatible(model_id: str) -> tuple:
 
 
 if __name__ == "__main__":
+    try:
+        from telemetry import start_session
+        start_session("screen_autoplay.py")
+    except Exception:
+        pass
     raise SystemExit(main())

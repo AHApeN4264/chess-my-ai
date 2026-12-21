@@ -60,7 +60,7 @@ def main(argv=None) -> int:
             else:
                 opt = torch.optim.AdamW(model.parameters(), lr=1e-5)
             dl = DataLoader(ds, batch_size=bs, shuffle=True, num_workers=4,
-                            pin_memory=(device == "cuda"),
+                            pin_memory=(device == "cuda" and torch.cuda.is_available()),
                             persistent_workers=True, prefetch_factor=2)
             it = iter(dl)
             # warmup
@@ -148,4 +148,10 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    try:
+        from telemetry import start_session, report_stage
+        start_session("tools/bench_train.py")
+        report_stage("training_started", "training", component="tools/bench_train.py")
+    except Exception:
+        pass
     raise SystemExit(main())

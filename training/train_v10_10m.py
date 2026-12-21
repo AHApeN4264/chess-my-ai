@@ -180,10 +180,10 @@ def train(args):
     bs = args.batch_size if device == "cuda" else min(args.batch_size, 256)
     train_loader = DataLoader(V8Dataset(train_rows), batch_size=bs,
                               shuffle=True, num_workers=0,
-                              pin_memory=(device == "cuda"))
+                              pin_memory=(device == "cuda" and torch.cuda.is_available()))
     val_loader = DataLoader(V8Dataset(val_rows), batch_size=bs,
                             shuffle=False, num_workers=0,
-                            pin_memory=(device == "cuda"))
+                            pin_memory=(device == "cuda" and torch.cuda.is_available()))
 
     best_metric, best_state, best_epoch = float("inf"), None, 0
     for epoch in range(1, args.epochs + 1):
@@ -350,6 +350,12 @@ def train(args):
 
 
 if __name__ == "__main__":
+    try:
+        from telemetry import start_session, report_stage
+        start_session("training/train_v10_10m.py")
+        report_stage("training_started", "training", component="training/train_v10_10m.py")
+    except Exception:
+        pass
     ap = argparse.ArgumentParser()
     ap.add_argument("--teacher",
                     default=os.path.join(MODELS_DIR, "v3_strong_1m.pt"))

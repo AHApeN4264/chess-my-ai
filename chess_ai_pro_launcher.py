@@ -646,6 +646,10 @@ class ScreenAutoLauncher:
             secondary_actions, text="Мой ход · синхронизация",
             command=self.request_hint_turn_sync, state="disabled")
         self.manual_hint_turn_btn.pack(side="left", padx=(0, 8))
+        self.force_repair_btn = ttk.Button(
+            secondary_actions, text="Исправить / перезагрузить",
+            command=self.force_repair)
+        self.force_repair_btn.pack(side="left", padx=(0, 8))
         try:
             self._term_nb.bind(
                 "<<NotebookTabChanged>>", self._on_term_tab_changed, add="+")
@@ -1700,6 +1704,8 @@ class ScreenAutoLauncher:
         hint = re.match(r"\[hint\] ([a-h][1-8][a-h][1-8][qrbn]?) .*depth=(\d+)", payload)
         if hint:
             compact = f"Подсказка: {hint.group(1)} · глубина {hint.group(2)}"
+        elif payload.startswith("[repair]"):
+            compact = "Восстановление: " + payload[len("[repair]"):][:210]
         elif payload.startswith("[move-review] "):
             compact = "Судья · " + payload[len("[move-review] "):][:220]
         elif payload.startswith("[hint] ты сыграл "):
@@ -2881,6 +2887,38 @@ class ScreenAutoLauncher:
             self.status.set("Профиль стиля скопирован — можно прислать его для разбора.")
         except Exception as exc:
             self.status.set(f"Не удалось скопировать профиль стиля: {type(exc).__name__}")
+
+    def force_repair(self):
+        """Safely re-check the live board and rebuild the observer."""
+        players = []
+        for player in (
+                getattr(self, "player", None),
+                getattr(self, "_review_player", None)):
+            if player is not None and player not in players:
+                players.append(player)
+        player = next(
+            (p for p in players if callable(
+                getattr(p, "request_force_repair", None))),
+            None,
+        )
+        if player is None:
+            self.status.set(
+                "Ремонт недоступен: сначала запустите автоплей, подсказки или судью.")
+            return
+        try:
+            accepted = bool(player.request_force_repair("launcher-button"))
+        except Exception as exc:
+            accepted = False
+            self._worker_log(
+                f"[repair] request failed: {type(exc).__name__}: {exc}")
+        if accepted:
+            self.status.set(
+                "Запрошено восстановление: проверяю захват, геометрию и позицию. "
+                "Ходы заблокированы до подтверждения.")
+            self._worker_log("[repair] launcher repair request accepted")
+        else:
+            self.status.set(
+                "Ремонт отклонён: процесс останавливается или уже завершён.")
 
     def toggle_move_review(self):
         from analysis.move_reviewer import MoveReviewer
@@ -4684,9 +4722,15 @@ class ScreenAutoLauncher:
 
 
 if __name__ == "__main__":
+    try:
+        from telemetry import start_session
+        start_session("chess_ai_pro_launcher.py")
+    except Exception:
+        pass
     root = tk.Tk()
     app = ScreenAutoLauncher(root)
     root.mainloop()
+
                           moves_txt = "соперник: " + ", ".join(
                                 "%s(%s)" % (m.get("uci", "?"), m.get("label", "?")) for m in _last)
                     except Exception:
@@ -5073,6 +5117,8 @@ if __name__ == "__main__":
         hint = re.match(r"\[hint\] ([a-h][1-8][a-h][1-8][qrbn]?) .*depth=(\d+)", payload)
         if hint:
             compact = f"Подсказка: {hint.group(1)} · глубина {hint.group(2)}"
+        elif payload.startswith("[repair]"):
+            compact = "Восстановление: " + payload[len("[repair]"):][:210]
         elif payload.startswith("[move-review] "):
             compact = "Судья · " + payload[len("[move-review] "):][:220]
         elif payload.startswith("[hint] ты сыграл "):

@@ -35,6 +35,8 @@ class Review:
     best_score: str = ""
     played_score: str = ""
     expected_score_loss: float | None = None
+    mover: str = ""
+    eval_cp: int | None = None
 
 
 def _write_atomic(path, data):
@@ -72,36 +74,185 @@ def _validated_analysis(info, board, required_move=None):
     return info
 
 
+def _has_cheaper_capture(board_before, move):
+    """Cheap prefilter: can a lower-value legal piece capture the moved piece?"""
+    if move.promotion or board_before.is_capture(move) or board_before.is_castling(move):
+        return False
+    victim = board_before.piece_at(move.from_square)
+    if victim is None or victim.piece_type == chess.PAWN:
+        return False
+    after = board_before.copy(stack=False)
+    after.push(move)
+    victim_value = chess.piece_value(victim.piece_type)
+    return any(
+        reply.to_square == move.to_square
+        and (attacker := after.piece_at(reply.from_square)) is not None
+        and chess.piece_value(attacker.piece_type) < victim_value
+        for reply in after.legal_moves
+    )
+
+
+def _brilliant_sacrifice(engine, board_before, move, mover_score):
+    """Return True only for a deeply checked, sound piece sacrifice.
+
+    The moved non-pawn piece must be legally capturable by a cheaper piece;
+    Stockfish must confirm that capture as its best reply, and a further
+    search after the capture must show that the sacrifice keeps essentially
+    the same expected score for the sacrificing side.
+    """
+    if move.promotion or board_before.is_capture(move) or board_before.is_castling(move):
+        return False
+    victim = board_before.piece_at(move.from_square)
+    if victim is None or victim.piece_type == chess.PAWN:
+        return False
+    after = board_before.copy(stack=False)
+    after.push(move)
+    cheaper_captures = []
+    for reply in after.legal_moves:
+        if reply.to_square != move.to_square:
+            continue
+        attacker = after.piece_at(reply.from_square)
+        if attacker is not None and attacker.color == after.turn:
+            if chess.piece_value(attacker.piece_type) < chess.piece_value(victim.piece_type):
+                cheaper_captures.append(reply)
+    if not cheaper_captures:
+        return False
+    try:
+        reply_info = _validated_analysis(
+            engine.analyse(
+                after, chess.engine.Limit(depth=18, time=2.0),
+                root_moves=cheaper_captures,
+            ),
+            after,
+        )
+        reply = reply_info["pv"][0]
+        if reply not in cheaper_captures:
+            return False
+        after_capture = after.copy(stack=False)
+        after_capture.push(reply)
+        continuation = _validated_analysis(
+            engine.analyse(
+                after_capture, chess.engine.Limit(depth=18, time=2.5)
+            ),
+            after_capture,
+        )
+        side = board_before.turn
+        before_wdl = mover_score.wdl(ply=board_before.ply()).expectation()
+        after_wdl = continuation["score"].pov(side).wdl(
+            ply=after_capture.ply()
+        ).expectation()
+        return after_wdl >= before_wdl - 0.035
+    except Exception:
+        return False
+
+
 def _evaluate(engine, board, move):
-    # Compare from one root and at the same requested depth. WDL loss is a
-    # Stockfish-model estimate, not a measured probability for this player.
-    limit = chess.engine.Limit(depth=14, time=1.0)
-    best = _validated_analysis(engine.analyse(board, limit), board)
-    pv = best['pv']
-    played = best if pv[0] == move else _validated_analysis(
-        engine.analyse(board, limit, root_moves=[move]), board, move)
+    """Evaluate a confirmed move, escalating when the verdict is uncertain."""
     before = board.fen()
     san = board.san(move)
-    line = board.variation_san(pv) if pv[0] != move else ''
-    ideal = best['score'].pov(board.turn)
-    actual = played['score'].pov(board.turn)
-    depth = min(best.get('depth', 0), played.get('depth', 0))
-    loss = max(0, ideal.wdl(ply=board.ply()).expectation() -
-               actual.wdl(ply=board.ply()).expectation())
-    if pv[0] == move:
-        category, rating = 'Best', 10
-    elif depth < 10:
-        category, rating = 'Uncertain', 0
-    else:
-        category, rating = next((label, score) for threshold, label, score in (
-            (.01, 'Excellent', 9), (.05, 'Good', 8), (.10, 'Inaccuracy', 6),
-            (.20, 'Mistake', 4), (1.01, 'Blunder', 2)) if loss < threshold)
-    board.push(move)
-    outcome = board.outcome()
-    detail = (f'{ideal} → {actual} · depth {depth} · expected score loss '
-              f'{loss:.1%}' + (f' · {outcome.termination.name}: {outcome.result()}' if outcome else ''))
-    return Review(before, board.fen(), move.uci(), pv[0].uci(), san, rating,
-                  category, detail, line, depth, str(ideal), str(actual), loss)
+    mover = "white" if board.turn == chess.WHITE else "black"
+    passes = []
+    limits = ((14, 1.0), (18, 1.8), (22, 3.0), (22, 3.0))
+    sacrifice_candidate = _has_cheaper_capture(board, move)
+
+    def evaluate_at(requested_depth, time_limit):
+        limit = chess.engine.Limit(depth=requested_depth, time=time_limit)
+        best = _validated_analysis(engine.analyse(board, limit), board)
+        best_pv = best["pv"]
+        best_move = best_pv[0]
+        played = best if best_move == move else _validated_analysis(
+            engine.analyse(board, limit, root_moves=[move]), board, move)
+        ideal = best["score"].pov(board.turn)
+        actual = played["score"].pov(board.turn)
+        depth = min(int(best.get("depth", 0)), int(played.get("depth", 0)))
+        loss = max(
+            0.0,
+            ideal.wdl(ply=board.ply()).expectation()
+            - actual.wdl(ply=board.ply()).expectation(),
+        )
+        boundaries = (0.01, 0.05, 0.10, 0.20)
+        near_boundary = any(abs(loss - edge) <= 0.015 for edge in boundaries)
+        if depth < 10:
+            category, rating = "Не определён", 0
+        elif best_move == move:
+            category, rating = "Лучший", 10
+        else:
+            category, rating = next(
+                (label, score)
+                for threshold, label, score in (
+                    (0.01, "Отличный", 9),
+                    (0.05, "Хороший", 8),
+                    (0.10, "Неточность", 6),
+                    (0.20, "Ошибка", 4),
+                    (1.01, "Грубая ошибка", 2),
+                )
+                if loss < threshold
+            )
+        score_white = played["score"].pov(chess.WHITE).score(mate_score=100000)
+        return {
+            "best_move": best_move,
+            "best_score": ideal,
+            "played_score": actual,
+            "depth": depth,
+            "loss": loss,
+            "category": category,
+            "rating": rating,
+            "line": board.variation_san(best_pv) if best_move != move else "",
+            "near_boundary": near_boundary,
+            "eval_cp": int(score_white) if score_white is not None else None,
+            "best_score_text": str(ideal),
+            "played_score_text": str(actual),
+        }
+
+    final = None
+    stable_passes = 0
+    for requested_depth, time_limit in limits:
+        current = evaluate_at(requested_depth, time_limit)
+        passes.append(current)
+        previous = passes[-2] if len(passes) >= 2 else None
+        enough_depth = current["depth"] >= max(10, requested_depth - 2)
+        same_best = previous is not None and current["best_move"] == previous["best_move"]
+        same_category = previous is not None and current["category"] == previous["category"]
+        stable_passes = stable_passes + 1 if (
+            same_best and same_category and not current["near_boundary"]
+        ) else 0
+
+        direct_best = (
+            current["best_move"] == move
+            and current["depth"] >= 14
+            and not current["near_boundary"]
+        )
+        if direct_best and sacrifice_candidate and requested_depth < 18:
+            continue
+        if enough_depth and (direct_best or stable_passes >= 1):
+            final = current
+            if direct_best and sacrifice_candidate and current["depth"] >= 18:
+                if _brilliant_sacrifice(engine, board, move, current["played_score"]):
+                    final = dict(current, category="Блестящий", rating=10)
+            break
+
+    if final is None:
+        final = dict(passes[-1], category="Не определён", rating=0)
+
+    board_after = board.copy(stack=False)
+    board_after.push(move)
+    outcome = board_after.outcome()
+    detail = (
+        f'{final["best_score"]} → {final["played_score"]} · '
+        f'глубина {final["depth"]} · потеря ожидаемого результата '
+        f'{final["loss"]:.1%}'
+        + (f" · {outcome.termination.name}: {outcome.result()}" if outcome else "")
+    )
+    if final["category"] == "Не определён":
+        detail += " · анализ не сошёлся, окончательная оценка не присвоена"
+    elif final["category"] == "Блестящий":
+        detail += " · подтверждённая жертва: соперник может взять фигуру, но оценка позиции сохраняется"
+    return Review(
+        before, board_after.fen(), move.uci(), final["best_move"].uci(), san,
+        final["rating"], final["category"], detail, final["line"],
+        final["depth"], final["best_score_text"],
+        final["played_score_text"], final["loss"], mover, final["eval_cp"],
+    )
 
 
 class MoveReviewer:
@@ -394,40 +545,154 @@ class MoveReviewer:
 
     def _report(self, db, result):
         items, failures = [], []
-        for row in db.execute('SELECT * FROM jobs ORDER BY ply'):
-            if row['state'] == 'DONE':
+        for row in db.execute("SELECT * FROM jobs ORDER BY ply"):
+            if row["state"] == "DONE":
                 try:
-                    items.append(Review(**json.loads(row['review'])))
+                    items.append(Review(**json.loads(row["review"])))
                 except (ValueError, TypeError, KeyError) as exc:
-                    failures.append((row['uci'], f'Invalid saved review: {exc}'))
-            elif row['state'] == 'FAILED':
-                failures.append((row['uci'], row['error']))
-        if not items and not failures and result == '*':
+                    failures.append((row["uci"], f"Invalid saved review: {exc}"))
+            elif row["state"] == "FAILED":
+                failures.append((row["uci"], row["error"]))
+
+        if not items and not failures and result == "*":
             return
-        path = self.report_path
+
+        labels = (
+            "Блестящий", "Лучший", "Отличный", "Хороший",
+            "Неточность", "Ошибка", "Грубая ошибка", "Не определён",
+        )
+        css_slug = {
+            "Блестящий": "brilliant",
+            "Лучший": "best",
+            "Отличный": "excellent",
+            "Хороший": "good",
+            "Неточность": "inaccuracy",
+            "Ошибка": "mistake",
+            "Грубая ошибка": "blunder",
+            "Не определён": "unresolved",
+        }
         counts = Counter(item.category for item in items)
-        parts = ['<!doctype html><html lang="en"><meta charset="utf-8">',
-                 '<title>Chess AI Pro · Move review</title><h1>Move review</h1>',
-                 f'<p>Result: {escape(result)} · reviewed moves: {len(items)}</p>',
-                 '<p>' + escape(', '.join(f'{k}: {v}' for k, v in sorted(counts.items()))) + '</p>',
-                 '<nav>' + ' '.join(f'<a href="#move-{i}">{i}</a>' for i in range(1, len(items)+1)) + '</nav>']
-        for i, item in enumerate(items, 1):
-            parts.extend([f'<section id="move-{i}"><h2>{i}. {escape(item.move)} · {escape(item.category)}</h2>',
-                          chess.svg.board(chess.Board(item.after), size=300),
-                          f'<p>{escape(item.detail)}</p><p>{escape(item.better_line)}</p></section>'])
+        total = len(items)
+        decisive = total - counts.get("Не определён", 0)
+        summary = " · ".join(f"{name}: {counts.get(name, 0)}" for name in labels)
+        nav = "".join(
+            f'<button class="move-nav" data-select="{i}">{i + 1}</button>'
+            for i in range(total)
+        )
+        cards = []
+        graph_rows = []
+        for i, item in enumerate(items):
+            board = chess.Board(item.before)
+            played = chess.Move.from_uci(item.played_uci)
+            best_move = chess.Move.from_uci(item.best_uci)
+            arrows = [chess.svg.Arrow(
+                played.from_square, played.to_square, color="#e05b4b")]
+            if best_move != played:
+                arrows.append(chess.svg.Arrow(
+                    best_move.from_square, best_move.to_square, color="#27a36a"))
+            svg = chess.svg.board(
+                board, size=420, coordinates=True, lastmove=played, arrows=arrows)
+            side = item.mover or ("white" if board.turn == chess.WHITE else "black")
+            slug = css_slug.get(item.category, "unresolved")
+            cards.append(
+                f'<article class="move-card" id="move-{i}" data-index="{i}" '
+                f'data-side="{escape(side)}" data-category="{escape(item.category)}">'
+                f'<header><span>{i + 1}.</span><strong>{escape(item.move)}</strong>'
+                f'<span class="category category-{slug}">{escape(item.category)}</span>'
+                f'<span class="mover">{escape("Белые" if side == "white" else "Чёрные")}</span></header>'
+                f'<div class="board">{svg}</div>'
+                f'<div class="scores"><span>Сыграно: <b>{escape(item.played_uci)}</b></span>'
+                f'<span>Лучший ход: <b>{escape(item.best_uci)}</b></span>'
+                f'<span>Глубина: <b>{int(item.depth)}</b></span></div>'
+                f'<p>{escape(item.detail)}</p>'
+                f'<p class="line">{escape(item.better_line or "Лучший ход совпал с сыгранным.")}</p>'
+                f'</article>'
+            )
+            graph_rows.append({
+                "ply": i + 1, "mover": side, "eval_cp": item.eval_cp,
+                "category": item.category, "move": item.move,
+            })
+
+        graph_json = json.dumps(graph_rows, ensure_ascii=False, separators=(",", ":"))
+        graph_json = graph_json.replace("<", "\\u003c").replace("&", "\\u0026")
+        failures_html = ""
         if failures:
-            parts.append('<h2>Failed or unreadable evaluations</h2>')
-            parts.extend(f'<p>{escape(move)}: {escape(reason or "Unknown error")}</p>'
-                         for move, reason in failures)
-        parts.append('</html>')
-        html = '\n'.join(parts)
+            failures_html = (
+                '<section class="failures"><h2>Не удалось проверить</h2>'
+                + "".join(
+                    f'<p><b>{escape(move)}</b>: {escape(reason or "Неизвестная ошибка")}</p>'
+                    for move, reason in failures)
+                + "</section>"
+            )
+
+        html = """<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chess AI Pro · Разбор партии</title>
+<style>
+:root{color-scheme:dark;--bg:#101713;--panel:#18231d;--line:#2d3d33;--muted:#a9b8ad;--text:#edf5ee;--green:#59c486;--gold:#e8bd59}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI",Arial,sans-serif}
+main{max-width:1180px;margin:auto;padding:28px 20px 60px}.top{display:flex;justify-content:space-between;gap:20px;align-items:flex-start;flex-wrap:wrap}
+h1{margin:0 0 8px;font-size:30px}.muted{color:var(--muted)}.summary,.graph{margin:20px 0;padding:18px;background:var(--panel);border:1px solid var(--line);border-radius:16px}
+.counts{font-size:14px;color:var(--muted);margin-top:8px}.toolbar,.moves{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
+button,select{background:#24352a;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:9px 13px;font:inherit;cursor:pointer}
+button:hover{border-color:var(--green)}.move-nav{padding:6px 9px}.move-card{display:none;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;margin-top:14px}
+.move-card.active{display:block}.move-card header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.category{padding:4px 9px;border-radius:20px;background:#26392d;color:var(--green);font-size:13px}
+.category-brilliant{background:#593c68;color:#f4d5ff}.category-blunder,.category-mistake{color:#fff;background:#703a37}
+.category-inaccuracy,.category-unresolved{color:var(--gold);background:#574a27}.mover{margin-left:auto;color:var(--muted)}
+.board{max-width:460px;margin:auto}.board svg{width:100%;height:auto;display:block}
+.scores{display:flex;gap:16px;flex-wrap:wrap;margin-top:14px;color:var(--muted)}.scores b{color:var(--text)}.line{color:var(--green)}
+#eval-graph{width:100%;height:180px;display:block}.failures{border:1px solid #75443f;border-radius:12px;padding:16px;margin-top:22px}
+.footer{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:14px}
+@media(max-width:600px){main{padding:18px 12px 40px}h1{font-size:24px}.move-card{padding:13px}.mover{margin-left:0}}
+</style></head><body><main>
+<div class="top"><div><h1>Разбор шахматной партии</h1><div class="muted">Chess AI Pro · анализ Stockfish</div></div>
+<div class="muted">Результат партии: RESULT_PLACEHOLDER</div></div>
+<section class="summary"><b>Проверено ходов: TOTAL_PLACEHOLDER · окончательных оценок: DECISIVE_PLACEHOLDER</b>
+<div class="counts">COUNTS_PLACEHOLDER</div></section>
+<section class="graph"><h2>График оценки позиции</h2><div class="muted">Оценка с точки зрения белых, в сантипешках.</div>
+<svg id="eval-graph" viewBox="0 0 1000 180" role="img" aria-label="График оценки партии"></svg></section>
+<div class="toolbar"><button id="prev">← Предыдущий</button><button id="next">Следующий →</button>
+<select id="side-filter"><option value="all">Обе стороны</option><option value="white">Белые</option><option value="black">Чёрные</option></select>
+<select id="category-filter"><option value="all">Все оценки</option><option>Блестящий</option><option>Лучший</option><option>Отличный</option><option>Хороший</option><option>Неточность</option><option>Ошибка</option><option>Грубая ошибка</option><option>Не определён</option></select></div>
+<nav class="moves">NAV_PLACEHOLDER</nav><div id="move-cards">CARDS_PLACEHOLDER</div>
+<div class="footer"><span id="current-label" class="muted"></span><span class="muted">← / → для перехода между ходами</span></div>
+FAILURES_PLACEHOLDER</main>
+<script>
+const moveData=GRAPH_PLACEHOLDER;
+const cards=[...document.querySelectorAll(".move-card")];
+const nav=[...document.querySelectorAll(".move-nav")];
+let selected=0;
+function visible(){const side=document.getElementById("side-filter").value,cat=document.getElementById("category-filter").value;return cards.map((c,i)=>({c,i})).filter(x=>(side==="all"||x.c.dataset.side===side)&&(cat==="all"||x.c.dataset.category===cat)).map(x=>x.i);}
+function selectMove(i){const v=visible();if(!v.length){cards.forEach(c=>c.classList.remove("active"));document.getElementById("current-label").textContent="Нет ходов для выбранного фильтра";return;}if(!v.includes(i))i=v[0];selected=i;cards.forEach((c,j)=>c.classList.toggle("active",j===i));document.getElementById("current-label").textContent="Ход "+(i+1)+" из "+cards.length;}
+document.getElementById("prev").onclick=()=>{const v=visible(),p=v.indexOf(selected);selectMove(v[Math.max(0,p-1)]??v[0]);};
+document.getElementById("next").onclick=()=>{const v=visible(),p=v.indexOf(selected);selectMove(v[Math.min(v.length-1,p+1)]??v[0]);};
+document.getElementById("side-filter").onchange=()=>selectMove(selected);
+document.getElementById("category-filter").onchange=()=>selectMove(selected);
+nav.forEach(b=>b.onclick=()=>selectMove(Number(b.dataset.select)));
+document.addEventListener("keydown",e=>{if(e.key==="ArrowLeft")document.getElementById("prev").click();if(e.key==="ArrowRight")document.getElementById("next").click();});
+(function(){const svg=document.getElementById("eval-graph");if(!moveData.length){svg.innerHTML='<text x="20" y="90" fill="#a9b8ad">Нет оценок</text>';return;}
+const vals=moveData.map(x=>x.eval_cp==null?0:Math.max(-1200,Math.min(1200,x.eval_cp)));const max=Math.max(100,...vals.map(Math.abs)),x=i=>40+(moveData.length<2?0:i*920/(moveData.length-1)),y=v=>90-v/max*72;
+let s='<line x1="30" y1="90" x2="970" y2="90" stroke="#637369" stroke-dasharray="5 5"/><polyline fill="none" stroke="#59c486" stroke-width="3" points="'+vals.map((v,i)=>x(i)+","+y(v)).join(" ")+'"/>';
+vals.forEach((v,i)=>{s+='<circle cx="'+x(i)+'" cy="'+y(v)+'" r="4" fill="#59c486"><title>'+(i+1)+'. '+moveData[i].move+': '+v+' cp</title></circle>';});svg.innerHTML=s;})();
+selectMove(0);
+</script></body></html>"""
+        html = (html.replace("RESULT_PLACEHOLDER", escape(str(result)))
+                .replace("TOTAL_PLACEHOLDER", str(total))
+                .replace("DECISIVE_PLACEHOLDER", str(decisive))
+                .replace("COUNTS_PLACEHOLDER", escape(summary))
+                .replace("NAV_PLACEHOLDER", nav)
+                .replace("CARDS_PLACEHOLDER", "".join(cards))
+                .replace("FAILURES_PLACEHOLDER", failures_html)
+                .replace("GRAPH_PLACEHOLDER", graph_json))
         try:
-            previous = path.read_text(encoding='utf-8')
+            previous = self.report_path.read_text(encoding="utf-8")
         except (FileNotFoundError, UnicodeError):
             previous = None
         if previous != html:
-            _write_atomic(path, html)
-        self.results.put(f'Отчёт судьи сохранён: {path}')
+            _write_atomic(self.report_path, html)
+        self.results.put(f"Отчёт судьи сохранён: {self.report_path}")
 
 
 def main():

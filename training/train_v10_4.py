@@ -239,11 +239,11 @@ def train(args):
     train_loader = DataLoader(V8Dataset(train_rows, policy_convention=_pconv),
                               batch_size=bs,
                               shuffle=True, num_workers=0,
-                              pin_memory=(device == "cuda"))
+                              pin_memory=(device == "cuda" and torch.cuda.is_available()))
     val_loader = DataLoader(V8Dataset(val_rows, policy_convention=_pconv),
                             batch_size=bs,
                             shuffle=False, num_workers=0,
-                            pin_memory=(device == "cuda"))
+                            pin_memory=(device == "cuda" and torch.cuda.is_available()))
 
     best_metric, best_state, best_epoch = float("inf"), None, 0
     # §91-94 epoch probe + epoch candidates: fixed 200-row val subset,
@@ -596,6 +596,12 @@ def train(args):
 
 
 if __name__ == "__main__":
+    try:
+        from telemetry import start_session, report_stage
+        start_session("training/train_v10_4.py")
+        report_stage("training_started", "training", component="training/train_v10_4.py")
+    except Exception:
+        pass
     ap = argparse.ArgumentParser()
     ap.add_argument("--init-from", default=V10_3_PATH)
     ap.add_argument("--teacher",
