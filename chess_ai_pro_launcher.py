@@ -2949,7 +2949,9 @@ class ScreenAutoLauncher:
                                      if player is not None else None)
                         reviewer.publish_status(
                             status, board_box=board_box,
-                            flipped=bool(player.flipped) if player is not None else False)
+                            flipped=bool(player.flipped) if player is not None else False,
+                            board_hwnd=getattr(player, "_detected_board_hwnd", None)
+                            if player is not None else None)
                     except Exception as exc:
                         self._worker_log(
                             f"[move-review] overlay status update failed: "
@@ -2970,6 +2972,10 @@ class ScreenAutoLauncher:
                 reviewer.results.put(f"Наблюдение · {exc}")
             finally:
                 self._review_player = None
+                try:
+                    reviewer.publish_board_hidden()
+                except Exception:
+                    pass
                 reviewer.finish()
 
         self._review_thread = threading.Thread(
