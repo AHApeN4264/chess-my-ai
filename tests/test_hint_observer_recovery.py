@@ -42,7 +42,7 @@ def _player_shell(side="black", mode="HINT_ONLY"):
     p._series_game_index = 0
     p.sampler = None
     p._hint_pending = None
-    p._hint_retire_arrow = lambda: True
+    p._hint_retire_arrow = lambda **_kwargs: True
     p._publish_status = lambda *a, **k: None
     p._consistency_monitor = None
     p.internal_board = None
