@@ -93,6 +93,23 @@ class Overlay:
             raise
         self._parent_handle = self._open_parent_handle()
         self._last_key = None
+        self._last_board_hwnd = 0
+        self._window_shown = False
+        self.root.withdraw()
+
+    def _set_overlay_visible(self, visible):
+        visible = bool(visible)
+        if getattr(self, "_window_shown", None) == visible:
+            return
+        method = getattr(self.root, "deiconify" if visible else "withdraw", None)
+        if callable(method):
+            try:
+                method()
+                if visible:
+                    self.root.attributes("-topmost", True)
+            except Exception:
+                pass
+        self._window_shown = visible
 
     @staticmethod
     def _open_parent_handle():
@@ -472,12 +489,26 @@ class Overlay:
             return
         try:
             h = self._read_hint()
-            if h and not self._board_visible(h):
-                h = None
             visibility_check = getattr(self, "_review_board_visible", None)
-            if (h and h.get("kind") in ("review", "review_status")
-                    and callable(visibility_check)
-                    and not visibility_check(h)):
+            board_handle = 0
+            if isinstance(h, dict):
+                try:
+                    board_handle = int(h.get("board_hwnd") or 0)
+                except (TypeError, ValueError):
+                    board_handle = 0
+                if board_handle > 0:
+                    self._last_board_hwnd = board_handle
+                if (h.get("kind") in ("review", "review_status")
+                        and callable(visibility_check)):
+                    board_visible = bool(visibility_check(h))
+                else:
+                    board_visible = bool(self._board_visible(h))
+            else:
+                board_handle = int(getattr(self, "_last_board_hwnd", 0) or 0)
+                board_visible = (bool(self._board_visible(
+                    {"board_hwnd": board_handle})) if board_handle > 0 else False)
+            self._set_overlay_visible(board_visible)
+            if h and not board_visible:
                 if self._last_key is not None:
                     self.canvas.delete("all")
                 self._last_key = None
