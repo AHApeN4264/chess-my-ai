@@ -31801,6 +31801,7 @@ class ScreenAutoPlayer:
                     "armed_at": time.monotonic(),
                     "wait_logged_at": 0.0,
                     "searched": _keep_searched,
+                    "published": True,
                 }
             except Exception as exc:
                 self._diag_error("hint", "arm-pending", exc)
@@ -33065,6 +33066,28 @@ class ScreenAutoPlayer:
 
 
             try:
+                if not bool(pend.get("published", True)):
+                    _retry_now = time.monotonic()
+                    if _retry_now >= float(
+                            pend.get("publish_retry_at", 0.0) or 0.0):
+                        pend["publish_retry_at"] = _retry_now + 0.35
+                        _retry_move = chess.Move.from_uci(
+                            str(pend.get("uci") or ""))
+                        if (_retry_move in self.board.legal_moves
+                                and self._hint_publish(
+                                    _retry_move, frame=frame)):
+                            self.log(
+                                f"[hint] deferred publication succeeded for "
+                                f"{_retry_move.uci()} on a fresh frame")
+                            return "waiting"
+                        _retry_log = float(
+                            pend.get("publish_retry_logged_at", 0.0) or 0.0)
+                        if _retry_now - _retry_log >= 8.0:
+                            pend["publish_retry_logged_at"] = _retry_now
+                            self.log(
+                                f"[hint] publication for {pend.get('uci')} "
+                                "is still unconfirmed; keeping this position "
+                                "armed and retrying without another search")
                 _now0 = time.monotonic()
                 if _now0 - float(
                         pend.get("wait_logged_at", 0.0) or 0.0) >= 8.0:
@@ -52247,10 +52270,63 @@ games.sort((a,b)=>(b.started_epoch||0)-(a.started_epoch||0));renderList();if(gam
                         _hpub0 = time.perf_counter()
                         _ok = self._hint_publish(move, frame=_vframe)
                         if not _ok:
-                            self._force_fresh_search = True
-                            self._searched_revision = None
-                            self._set_state(ScreenState.WAIT_STABLE)
-                            self.stop_event.wait(0.12)
+                            try:
+                                _retry_frame = _vframe
+                                if _retry_frame is None:
+                                    _retry_frame = self._capture()
+                                _retry_sig = (
+                                    self._midgame_occ_signature(_retry_frame)
+                                    if _retry_frame is not None else None)
+                                try:
+                                    _retry_flip = bool(
+                                        self._preferred_flipped_for_side()
+                                        if self._preferred_flipped_for_side()
+                                        is not None else self.flipped)
+                                except Exception:
+                                    _retry_flip = bool(self.flipped)
+                                _retry_live = (
+                                    self._live_occ_for_orientation(
+                                        _retry_frame, _retry_flip)
+                                    if _retry_frame is not None else None)
+                                self._hint_pending = {
+                                    "fen": self.board.fen(),
+                                    "board": self.board.copy(stack=True),
+                                    "uci": move.uci(),
+                                    "sig": _retry_sig,
+                                    "pre_occ": (set(_retry_live[0])
+                                                if _retry_live is not None
+                                                else None),
+                                    "pre_thr": (float(_retry_live[1])
+                                                 if _retry_live is not None
+                                                 else None),
+                                    "flipped": _retry_flip,
+                                    "proof": str(getattr(
+                                        self, "_screen_state_proof", "")
+                                        or ""),
+                                    "revision": int(getattr(
+                                        self, "_screen_capture_seq", 0)
+                                        or 0),
+                                    "cand": None,
+                                    "hits": 0,
+                                    "cand_key": None,
+                                    "ranked_sig": None,
+                                    "armed_at": time.monotonic(),
+                                    "wait_logged_at": 0.0,
+                                    "searched": True,
+                                    "published": False,
+                                    "publish_retry_at": 0.0,
+                                    "publish_retry_logged_at": 0.0,
+                                }
+                                self._set_state(ScreenState.WAIT_USER_MOVE)
+                                self.log(
+                                    f"[hint] publication for {move.uci()} was "
+                                    "rejected; holding the verified position "
+                                    "and retrying the same move on fresh frames")
+                            except Exception as exc:
+                                self._diag_error(
+                                    "hint", "arm-publish-retry", exc,
+                                    move.uci())
+                                self._set_state(ScreenState.RESYNC)
                             continue
                         try:
                             self._set_latency("hint_publish_ms", (time.perf_counter() - _hpub0) * 1000.0)
