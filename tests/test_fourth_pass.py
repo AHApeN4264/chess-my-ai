@@ -228,7 +228,7 @@ class TestP0IdenticalFramesConfirm(unittest.TestCase):
         p._hint_match_sequence = lambda *a, **k: (
             [_d2d4], {"reason": "matched-1ply", "best_diff": 0})
         cleared = []
-        p._hint_retire_arrow = lambda: cleared.append(1)
+        p._hint_retire_arrow = lambda **_kwargs: cleared.append(1)
         p._hint_pending = {
             "fen": base.fen(), "board": base.copy(stack=False),
             "uci": "e2e4", "sig": "pre-sig", "cand": None, "hits": 0,
