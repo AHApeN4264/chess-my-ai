@@ -248,10 +248,10 @@ class Overlay:
         c = self.canvas
         c.delete("all")
         prediction_only = h.get("kind") == "opponent_prediction"
-        if not prediction_only:
+        if not prediction_only and h.get("fen"):
             try:
                 position = chess.Board(str(h["fen"]))
-                if chess.Move.from_uci(str(h["uci"])) not in position.legal_moves:
+                if chess.Move.from_uci(str(h.get("uci"))) not in position.legal_moves:
                     return
             except (KeyError, ValueError, TypeError):
                 return
@@ -284,7 +284,7 @@ class Overlay:
             w = 12.0
         w = min(16.0, max(7.0, w))
         if prediction_only:
-            colors = ("#2bff4d", "#43d965", "#62c77a", "#82b992")
+            colors = ("#35baff", "#2797df", "#2178b5", "#1b5d8c")
             for rank, centers in reversed(self._prediction_arrows(h)):
                 start, end = centers
                 if rank == 0 and h.get("piece_center"):
@@ -303,8 +303,7 @@ class Overlay:
                 else:
                     self._alternative_arrow(c, ax, ay, bx, by, width, colors[rank])
             return
-        provisional = bool(h.get("provisional"))
-        move_color = "#ffb020" if provisional else "#35baff"
+        move_color = "#2bff4d"
         # FROM square highlight: big ring so the source square is obvious.
         r = w * 1.6
         c.create_oval(x1 - r, y1 - r, x1 + r, y1 + r,
@@ -323,7 +322,7 @@ class Overlay:
                 px1, py1 = self._scale_xy(float(pf[0]), float(pf[1]), h)
                 px2, py2 = self._scale_xy(float(pt[0]), float(pt[1]), h)
                 self._arrow(c, px1, py1, px2, py2,
-                            max(3.0, w * 0.38), "#2bff4d")
+                            max(3.0, w * 0.38), "#35baff")
         except Exception:
             pass
         # PV chain: numbered dots for the planned squares (skip the
