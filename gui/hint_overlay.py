@@ -60,6 +60,83 @@ def make_click_through(hwnd):
         return False
 
 
+def _board_window_visible(hwnd):
+    if not hwnd or os.name != "nt":
+        return True
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        handle = wintypes.HWND(int(hwnd))
+        user32.IsWindow.argtypes = [wintypes.HWND]
+        user32.IsWindow.restype = wintypes.BOOL
+        user32.IsWindowVisible.argtypes = [wintypes.HWND]
+        user32.IsWindowVisible.restype = wintypes.BOOL
+        user32.IsIconic.argtypes = [wintypes.HWND]
+        user32.IsIconic.restype = wintypes.BOOL
+        user32.GetWindowRect.argtypes = [wintypes.HWND,
+                                         ctypes.POINTER(wintypes.RECT)]
+        user32.GetWindowRect.restype = wintypes.BOOL
+        user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+        user32.GetSystemMetrics.restype = ctypes.c_int
+        if (not user32.IsWindow(handle) or not user32.IsWindowVisible(handle)
+                or user32.IsIconic(handle)):
+            return False
+        board_rect = wintypes.RECT()
+        if not user32.GetWindowRect(handle, ctypes.byref(board_rect)):
+            return True
+        virtual_left = user32.GetSystemMetrics(76)
+        virtual_top = user32.GetSystemMetrics(77)
+        virtual_right = virtual_left + user32.GetSystemMetrics(78)
+        virtual_bottom = virtual_top + user32.GetSystemMetrics(79)
+        if not (board_rect.right > virtual_left
+                and board_rect.left < virtual_right
+                and board_rect.bottom > virtual_top
+                and board_rect.top < virtual_bottom):
+            return False
+        try:
+            get_style = user32.GetWindowLongPtrW
+        except AttributeError:
+            get_style = user32.GetWindowLongW
+        get_style.argtypes = [wintypes.HWND, ctypes.c_int]
+        get_style.restype = ctypes.c_ssize_t
+        windows = []
+        board_found = False
+
+        callback_type = ctypes.WINFUNCTYPE(
+            wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        @callback_type
+        def visit(candidate, _data):
+            nonlocal board_found
+            candidate_value = int(
+                ctypes.cast(candidate, ctypes.c_void_p).value or 0)
+            if candidate_value == int(hwnd):
+                board_found = True
+                return False
+            if (not candidate_value or not user32.IsWindowVisible(candidate)
+                    or user32.IsIconic(candidate)):
+                return True
+            if get_style(candidate, -20) & 0x20:
+                return True
+            candidate_rect = wintypes.RECT()
+            if user32.GetWindowRect(candidate, ctypes.byref(candidate_rect)):
+                if (candidate_rect.right > board_rect.left
+                        and candidate_rect.left < board_rect.right
+                        and candidate_rect.bottom > board_rect.top
+                        and candidate_rect.top < board_rect.bottom):
+                    windows.append(candidate_value)
+                    return False
+            return True
+
+        user32.EnumWindows.argtypes = [callback_type, wintypes.LPARAM]
+        user32.EnumWindows.restype = wintypes.BOOL
+        user32.EnumWindows(visit, 0)
+        return board_found and not windows
+    except (AttributeError, OSError, TypeError, ValueError):
+        return True
+
+
 class Overlay:
     def __init__(self):
         try:
@@ -458,26 +535,7 @@ class Overlay:
             return True
         if hwnd <= 0 or os.name != "nt":
             return True
-        try:
-            import ctypes
-            from ctypes import wintypes
-            user32 = ctypes.windll.user32
-            handle = wintypes.HWND(hwnd)
-            if not user32.IsWindow(handle) or not user32.IsWindowVisible(handle):
-                return False
-            if user32.IsIconic(handle):
-                return False
-            rect = wintypes.RECT()
-            if not user32.GetWindowRect(handle, ctypes.byref(rect)):
-                return True
-            left = user32.GetSystemMetrics(76)
-            top = user32.GetSystemMetrics(77)
-            right = left + user32.GetSystemMetrics(78)
-            bottom = top + user32.GetSystemMetrics(79)
-            return bool(rect.right > left and rect.left < right
-                        and rect.bottom > top and rect.top < bottom)
-        except (AttributeError, OSError):
-            return True
+        return _board_window_visible(hwnd)
 
     def _tick(self):
         if not self._parent_is_alive():
@@ -498,6 +556,9 @@ class Overlay:
                     board_handle = 0
                 if board_handle > 0:
                     self._last_board_hwnd = board_handle
+                elif int(getattr(self, "_last_board_hwnd", 0) or 0) > 0:
+                    board_handle = int(self._last_board_hwnd)
+                    h = dict(h, board_hwnd=board_handle)
                 if (h.get("kind") in ("review", "review_status")
                         and callable(visibility_check)):
                     board_visible = bool(visibility_check(h))
@@ -581,37 +642,7 @@ class ReviewOverlay(Overlay):
             return True
         if hwnd <= 0 or os.name != "nt":
             return True
-        try:
-            import ctypes
-            from ctypes import wintypes
-            user32 = ctypes.windll.user32
-            handle = wintypes.HWND(hwnd)
-            user32.IsWindow.argtypes = [wintypes.HWND]
-            user32.IsWindow.restype = wintypes.BOOL
-            user32.IsWindowVisible.argtypes = [wintypes.HWND]
-            user32.IsWindowVisible.restype = wintypes.BOOL
-            user32.IsIconic.argtypes = [wintypes.HWND]
-            user32.IsIconic.restype = wintypes.BOOL
-            user32.GetWindowRect.argtypes = [wintypes.HWND,
-                                             ctypes.POINTER(wintypes.RECT)]
-            user32.GetWindowRect.restype = wintypes.BOOL
-            user32.GetSystemMetrics.argtypes = [ctypes.c_int]
-            user32.GetSystemMetrics.restype = ctypes.c_int
-            if (not user32.IsWindow(handle)
-                    or not user32.IsWindowVisible(handle)
-                    or user32.IsIconic(handle)):
-                return False
-            rect = wintypes.RECT()
-            if not user32.GetWindowRect(handle, ctypes.byref(rect)):
-                return True
-            virtual_left = user32.GetSystemMetrics(76)
-            virtual_top = user32.GetSystemMetrics(77)
-            virtual_right = virtual_left + user32.GetSystemMetrics(78)
-            virtual_bottom = virtual_top + user32.GetSystemMetrics(79)
-            return bool(rect.right > virtual_left and rect.left < virtual_right
-                        and rect.bottom > virtual_top and rect.top < virtual_bottom)
-        except (AttributeError, OSError):
-            return True
+        return _board_window_visible(hwnd)
 
     def _draw(self, h):
         self.canvas.delete("all")
