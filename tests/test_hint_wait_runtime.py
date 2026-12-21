@@ -2308,6 +2308,12 @@ class HintFreshProofTests(unittest.TestCase):
         self.assertIsNotNone(player._hint_pending)
         self.assertFalse(player._hint_pending["published"])
         self.assertEqual(player._hint_retire_arrow.call_count, 1)
+        player._hint_publish = Mock(return_value=True)
+        player.stop_event = threading.Event()
+        frame = object()
+        self.assertEqual(player._hint_pending_wait(frame), "waiting")
+        player._hint_publish.assert_called_once_with(
+            chess.Move.from_uci("e2e4"), frame=frame)
         self.assertEqual(player.board.fen(), original)
 
     def _player(self):
