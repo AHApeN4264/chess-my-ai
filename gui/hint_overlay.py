@@ -469,9 +469,24 @@ class ReviewOverlay(Overlay):
             user32.IsWindowVisible.restype = wintypes.BOOL
             user32.IsIconic.argtypes = [wintypes.HWND]
             user32.IsIconic.restype = wintypes.BOOL
-            return bool(user32.IsWindow(handle)
-                        and user32.IsWindowVisible(handle)
-                        and not user32.IsIconic(handle))
+            user32.GetWindowRect.argtypes = [wintypes.HWND,
+                                             ctypes.POINTER(wintypes.RECT)]
+            user32.GetWindowRect.restype = wintypes.BOOL
+            user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+            user32.GetSystemMetrics.restype = ctypes.c_int
+            if (not user32.IsWindow(handle)
+                    or not user32.IsWindowVisible(handle)
+                    or user32.IsIconic(handle)):
+                return False
+            rect = wintypes.RECT()
+            if not user32.GetWindowRect(handle, ctypes.byref(rect)):
+                return True
+            virtual_left = user32.GetSystemMetrics(76)
+            virtual_top = user32.GetSystemMetrics(77)
+            virtual_right = virtual_left + user32.GetSystemMetrics(78)
+            virtual_bottom = virtual_top + user32.GetSystemMetrics(79)
+            return bool(rect.right > virtual_left and rect.left < virtual_right
+                        and rect.bottom > virtual_top and rect.top < virtual_bottom)
         except (AttributeError, OSError):
             return True
 
