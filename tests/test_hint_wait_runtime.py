@@ -23,6 +23,19 @@ from tests.test_live_replay import ReplayPlayer, paint
 
 
 class HintWaitRuntimeTests(unittest.TestCase):
+    def test_overlay_rejects_stale_hint_after_board_returns(self):
+        overlay = Overlay.__new__(Overlay)
+        overlay._board_hidden_at = None
+        old_hint = {"kind": "hint", "ts": 1.0}
+        with patch("gui.hint_overlay.time.time", return_value=10.0):
+            self.assertEqual(overlay._fresh_hint_after_board_return(
+                old_hint, False), old_hint)
+        self.assertIsNone(overlay._fresh_hint_after_board_return(old_hint, True))
+        fresh_hint = {"kind": "hint", "ts": 10.1}
+        self.assertEqual(overlay._fresh_hint_after_board_return(
+            fresh_hint, True), fresh_hint)
+        self.assertIsNone(overlay._board_hidden_at)
+
     def test_manual_turn_sync_request_is_consumed_once_and_stale_requests_are_ignored(self):
         player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
         player.log = Mock()
@@ -2166,7 +2179,7 @@ class HintFreshProofTests(unittest.TestCase):
             self.assertTrue(player._pause_background_board())
             self.assertTrue(player._pause_background_board())
             self.assertFalse(player._hint_publish(chess.Move.from_uci("e2e4")))
-        player._hint_retire_arrow.assert_not_called()
+        player._hint_retire_arrow.assert_called_once_with(force=True)
         player._sf_ponder_stop_async.assert_called_once()
         self.assertEqual(player._hint_session()["state"], "PAUSED")
         player._fresh_board_from_screen.assert_not_called()
@@ -2179,6 +2192,7 @@ class HintFreshProofTests(unittest.TestCase):
         self.assertFalse(player._board_window_paused)
         self.assertEqual(player._hint_session()["state"], "OBSERVING")
         self.assertIsNone(player._hint_pending)
+        self.assertEqual(player._hint_retire_arrow.call_count, 2)
         self.assertEqual(player.board.fen(), original)
 
     def _player(self):
