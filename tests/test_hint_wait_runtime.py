@@ -2650,6 +2650,16 @@ class HintFreshProofTests(unittest.TestCase):
         self.assertEqual(
             player._wait_stable_recovery_reason(111.0),
             "wait-stable-timeout")
+        player.hint_mode = True
+        player._live_screen_fail_streak = 1
+        player._state_entered = 200.0
+        self.assertIsNone(player._wait_stable_recovery_reason(201.99))
+        self.assertEqual(
+            player._wait_stable_recovery_reason(202.0),
+            "wait-stable-timeout")
+        player._live_screen_fail_streak = 0
+        player._state_entered = 300.0
+        self.assertIsNone(player._wait_stable_recovery_reason(304.99))
         player.state = ScreenState.WAIT_OPPONENT
         self.assertIsNone(player._wait_stable_recovery_reason(112.0))
 
