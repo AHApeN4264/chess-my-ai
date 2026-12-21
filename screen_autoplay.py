@@ -31418,6 +31418,32 @@ class ScreenAutoPlayer:
                     for row in comparable[:2]
                     if worst_score - int(row.get("score_cp") or 0) <= 35
                 ]
+            king_forecast = False
+            for row in opponent_worst_moves:
+                try:
+                    candidate = chess.Move.from_uci(str(row.get("uci") or ""))
+                    piece = position.piece_at(candidate.from_square)
+                    if piece is not None and piece.piece_type == chess.KING:
+                        king_forecast = True
+                        break
+                except (ValueError, TypeError):
+                    continue
+            if king_forecast:
+                try:
+                    screen_frame = self._capture()
+                    occupancy = self._best_occupancy_score(position, screen_frame)
+                except Exception:
+                    occupancy = None
+                if (not isinstance(occupancy, dict)
+                        or int(occupancy.get("diff", 99)) != 0
+                        or int(occupancy.get("count_delta", 99)) != 0
+                        or float(occupancy.get("jaccard", 0.0)) < 0.999):
+                    self._hint_retire_arrow(force=True)
+                    self._diag_error(
+                        "hint", "king-forecast-screen-position-mismatch",
+                        detail=f"fen={fen} occupancy={occupancy!r}")
+                    return self._hint_publish_prediction_status(
+                        "Сверяю позицию перед прогнозом короля", position)
             if score_cp is None:
                 for row in alternative_rows:
                     if row.get("uci") == move.uci():
