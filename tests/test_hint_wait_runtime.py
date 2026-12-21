@@ -597,6 +597,58 @@ class HintWaitRuntimeTests(unittest.TestCase):
         self.assertEqual(payload["fen"], player.board.fen())
         self.assertNotIn("uci", payload)
 
+    def test_king_forecast_is_hidden_when_screen_position_is_stale(self):
+        import screen_autoplay as rt
+
+        board = chess.Board("8/5k2/8/8/8/8/8/R6K b - - 0 1")
+        self.assertIn(chess.Move.from_uci("f7g8"), board.legal_moves)
+        player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+        player.hint_mode = True
+        player._hint_opponent_prediction_enabled = True
+        player.state = rt.ScreenState.WAIT_OPPONENT
+        player.board = board
+        player.side = "white"
+        player._board_lock = threading.RLock()
+        player._consistency_monitor = None
+        player._internal_game_id = lambda: "game-king-stale"
+        player._hint_expected_reply = None
+        player._sf_ponder_opponent_turn = lambda position: True
+        player._sf_ponder_snapshot = lambda: {
+            "root_fen": board.fen(),
+            "gen": 1,
+            "best_reply": "f7g8",
+            "replies": {
+                "f7g8": {"score_cp": 12, "depth": 18},
+                "f7e7": {"score_cp": 10, "depth": 18},
+            },
+        }
+        player._capture = lambda: object()
+        player._best_occupancy_score = lambda position, frame: {
+            "diff": 1, "jaccard": 0.96, "count_delta": 1}
+        player._hint_retire_arrow = lambda **kwargs: None
+        player._diag_error = lambda *args, **kwargs: None
+        player._hint_square_xy = lambda square: (100.0, 100.0)
+        player._hint_piece_center_xy = lambda square, frame=None: (100.0, 100.0)
+        player._input_board_box = lambda: (0, 0, 800, 800)
+        player.geom = SimpleNamespace(square=50)
+        player._realtime_controller = SimpleNamespace(
+            tracker=SimpleNamespace(revision=1))
+        player.log = lambda message: None
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "hint.json"
+            player._hint_path = lambda: path
+            player._atomic_replace = lambda source, target: os.replace(
+                source, target)
+            with patch("screen_autoplay.pyautogui.size",
+                       return_value=SimpleNamespace(width=1280, height=720)):
+                self.assertTrue(player._hint_publish_opponent_prediction())
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(
+            payload["prediction_status"],
+            "Сверяю позицию перед прогнозом короля")
+        self.assertNotIn("opponent_worst_moves", payload)
+        self.assertNotIn("uci", payload)
+
     def test_hint_prediction_status_is_not_published_after_checkmate(self):
         import screen_autoplay as rt
 
@@ -841,6 +893,19 @@ class HintWaitRuntimeTests(unittest.TestCase):
             sum(fill == "#bd79f5" or outline == "#bd79f5"
                 for fill, outline in zip(overlay.canvas.polygon_fills,
                                          overlay.canvas.polygon_outlines)), 2)
+
+    def test_opponent_king_arrow_is_rejected_when_queen_controls_destination(self):
+        position = chess.Board("7Q/5k2/8/8/8/8/8/4K3 b - - 0 1")
+        king_move = chess.Move.from_uci("f7g8")
+        self.assertNotIn(king_move, position.legal_moves)
+        hint = {
+            "kind": "opponent_prediction",
+            "fen": position.fen(),
+            "opponent_worst_moves": [{"uci": king_move.uci()}],
+            "board": [0, 0, 800, 800],
+            "flipped": False,
+        }
+        self.assertEqual(Overlay._opponent_worst_arrows(hint), [])
 
     def test_prediction_overlay_status_does_not_draw_old_move(self):
         class Canvas:
