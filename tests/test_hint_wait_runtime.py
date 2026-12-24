@@ -7963,5 +7963,34 @@ class HintManualForceRepairTests(unittest.TestCase):
         finally:
             folder.cleanup()
 
+
+
+class HintIpcPayloadPreservationTests(unittest.TestCase):
+    def test_consumed_ipc_request_preserves_repair_kind_and_turn_flag(self):
+        player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+        player.log = Mock()
+        with TemporaryDirectory() as folder:
+            request_path = Path(folder) / "manual-turn-sync.request"
+            with patch.dict(os.environ, {
+                    "CHESS_HINT_TURN_SYNC_FILE": str(request_path)}):
+                request_path.write_text(json.dumps({
+                    "request": "force_repair",
+                    "requested_at": time.time(),
+                    "request_id": "c" * 32,
+                }), encoding="utf-8")
+                consumed = player._consume_hint_turn_sync_request()
+                self.assertEqual(consumed["request"], "force_repair")
+                self.assertEqual(consumed["request_id"], "c" * 32)
+
+                request_path.write_text(json.dumps({
+                    "request": "sync_live_turn",
+                    "requested_at": time.time(),
+                    "request_id": "d" * 32,
+                    "force_own_turn": True,
+                }), encoding="utf-8")
+                consumed = player._consume_hint_turn_sync_request()
+                self.assertEqual(consumed["request"], "sync_live_turn")
+                self.assertTrue(consumed["force_own_turn"])
+
 if __name__ == "__main__":
     unittest.main()

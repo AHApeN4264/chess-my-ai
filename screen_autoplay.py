@@ -30403,7 +30403,12 @@ class ScreenAutoPlayer:
         if request_id in seen or last.get("request_id") == request_id:
             return False
         seen.append(request_id)
-        request = dict(request_id=request_id, received_at=time.time())
+        request = {
+            "request_id": request_id,
+            "received_at": time.time(),
+            "request": request_kind,
+            "force_own_turn": bool(payload.get("force_own_turn")),
+        }
         self._publish_hint_sync_result(request, "received")
         return request
 
