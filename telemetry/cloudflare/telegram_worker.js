@@ -43,6 +43,7 @@ function messageFor(data) {
     "Устройство: <code>" + clean(data.device_name) + "</code>",
     "ОС: " + clean(data.platform, 32) + " " + clean(data.os_version, 64),
     "Версия: " + clean(data.app_version, 48),
+    "Установка: <code>" + clean(data.install_id, 64) + "</code>",
     "Запуск: " + clean(data.entrypoint),
     "Время: " + clean(data.timestamp_utc, 48),
     "Сеанс: <code>" + clean(data.session_id, 64) + "</code>",
