@@ -29,6 +29,8 @@ def test_launcher_worker_launcher_round_trip(tmp_path, monkeypatch):
     player.hint_mode = True
     player.stop_event = Event()
     player.board = chess.Board()
+    player.side = "white"
+    player._screen_state_verified = True
     player.log = Mock()
     player._resync_or_halt = Mock(return_value=True)
     player.turn_ownership = Mock(return_value={'our_turn': True})
