@@ -61,6 +61,19 @@ export default {
     if (request.method !== "POST" || url.pathname !== "/v1/telemetry") {
       return new Response("Not found", { status: 404 });
     }
+
+    // The endpoint is public by design: the app must not contain a client
+    // secret. Limit abuse before parsing or forwarding requests to Telegram.
+    if (!env.TELEMETRY_RATE_LIMITER ||
+        typeof env.TELEMETRY_RATE_LIMITER.limit !== "function") {
+      return new Response("Rate limiter is not configured", { status: 503 });
+    }
+    const sourceIp = request.headers.get("cf-connecting-ip") || "unknown";
+    const rate = await env.TELEMETRY_RATE_LIMITER.limit({ key: sourceIp });
+    if (!rate.success) {
+      return new Response("Rate limit exceeded", { status: 429 });
+    }
+
     if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) {
       return new Response("Relay is not configured", { status: 503 });
     }
