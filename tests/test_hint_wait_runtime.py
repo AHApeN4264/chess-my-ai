@@ -15,6 +15,7 @@ from unittest.mock import Mock, patch
 
 import chess
 import numpy as np
+import hint_sync_ipc
 
 from chess_ai_pro_launcher import ScreenAutoLauncher
 from gui.hint_overlay import Overlay
