@@ -21,7 +21,7 @@ def test_confirmed_review_deduplicates_and_writes_report(tmp_path, monkeypatch):
         assert not reviewer.submit(board, move)
         assert not reviewer.submit(board, chess.Move.from_uci('e7e5'))
         item = reviewer.results.get(timeout=3)
-        assert item.category == 'Best'
+        assert item.category == 'Лучший'
         assert item.before == board.fen()
         assert item.after != item.before
         reviewer.finish_game('<unsafe>')
@@ -29,7 +29,7 @@ def test_confirmed_review_deduplicates_and_writes_report(tmp_path, monkeypatch):
         assert reviewer.results.get(timeout=3).startswith('Отчёт судьи сохранён:')
         assert reviewer.results.get(timeout=3) is None
         assert engine.analyse.call_count == 1
-        assert json.loads(path.read_text())['played_uci'] == 'e2e4'
+        assert json.loads(path.read_text(encoding='utf-8'))['played_uci'] == 'e2e4'
         report, = (tmp_path / 'judge_reports').glob('*.html')
         html = report.read_text(encoding='utf-8')
         assert '<svg' in html and '&lt;unsafe&gt;' in html and '<unsafe>' not in html
@@ -50,7 +50,7 @@ def test_overlay_visibility_survives_review_updates_and_hides_with_board(tmp_pat
         assert initial['board_hwnd'] == 4321
         reviewer._latest = dict(kind='review', fen=chess.STARTING_FEN,
                                 played_uci='e2e4', best_uci='d2d4',
-                                rating=6, category='Good', detail='',
+                                rating=6, category='Хороший', detail='',
                                 better_line='')
         reviewer.publish_status('', board_box=(10, 20, 810, 820),
                                 flipped=False)
@@ -74,7 +74,7 @@ def test_mate_and_black_perspective():
     engine.analyse.return_value = dict(pv=[move], score=chess.engine.PovScore(
         chess.engine.Mate(-1), chess.WHITE), depth=14)
     item = _evaluate(engine, board, move)
-    assert item.category == 'Best'
+    assert item.category == 'Лучший'
     assert '#+1' in item.detail and 'CHECKMATE: 0-1' in item.detail
 
 
@@ -93,7 +93,7 @@ def test_engine_launch_failure_retries_for_next_move(tmp_path, monkeypatch):
         assert 'FileNotFoundError' in reviewer.results.get(timeout=3)
         board.push(move)
         assert reviewer.submit(board, reply)
-        assert reviewer.results.get(timeout=3).category == 'Best'
+        assert reviewer.results.get(timeout=3).category == 'Лучший'
         assert launch.call_count == 2
     finally:
         reviewer.close()
@@ -111,10 +111,10 @@ def test_unexpected_engine_error_does_not_kill_review_worker(tmp_path, monkeypat
     try:
         assert reviewer.submit(board, first)
         assert 'RuntimeError' in reviewer.results.get(timeout=3)
-        assert reviewer.results.get(timeout=3).category == 'Best'
+        assert reviewer.results.get(timeout=3).category == 'Лучший'
         board.push(first)
         assert reviewer.submit(board, second)
-        assert reviewer.results.get(timeout=3).category == 'Best'
+        assert reviewer.results.get(timeout=3).category == 'Лучший'
         assert reviewer._thread.is_alive()
     finally:
         reviewer.close()
@@ -156,7 +156,7 @@ def test_bad_response_retries_and_records_permanent_failure(tmp_path, monkeypatc
         assert done == ('DONE', None)
         assert failed[0] == 'FAILED' and 'illegal move' in failed[1]
         assert launch.call_count == 3
-        assert 'Failed or unreadable evaluations' in reviewer.report_path.read_text(encoding='utf-8')
+        assert 'Не удалось проверить' in reviewer.report_path.read_text(encoding='utf-8')
     finally:
         reviewer.close()
 
@@ -195,7 +195,7 @@ def test_recovery_of_processing_row_and_missing_report(tmp_path, monkeypatch):
         while second.results.get(timeout=3) is not None:
             pass
         assert _journal_rows(second) == [('DONE', None)]
-        assert 'Result: 1-0' in second.report_path.read_text(encoding='utf-8')
+        assert 'Результат партии: 1-0' in second.report_path.read_text(encoding='utf-8')
         second.report_path.unlink()  # analysis persisted but HTML absent
     finally:
         second.close()
@@ -241,7 +241,7 @@ def test_corrupt_pending_payload_is_reported_not_retried(tmp_path):
             notices.append(item)
         failed, = _journal_rows(recovered)
         assert failed[0] == 'FAILED' and 'Invalid journal entry' in failed[1]
-        assert 'Failed or unreadable evaluations' in recovered.report_path.read_text(encoding='utf-8')
+        assert 'Не удалось проверить' in recovered.report_path.read_text(encoding='utf-8')
     finally:
         recovered.close()
 
@@ -305,7 +305,7 @@ def test_close_after_terminal_flushes_report(tmp_path):
     try:
         reviewer.finish_game('1/2-1/2')
         assert reviewer.close()
-        assert 'Result: 1/2-1/2' in reviewer.report_path.read_text(encoding='utf-8')
+        assert 'Результат партии: 1/2-1/2' in reviewer.report_path.read_text(encoding='utf-8')
     finally:
         reviewer.close()
 
@@ -372,6 +372,53 @@ def test_report_retries_then_recovers_from_retained_journal(tmp_path, monkeypatc
         assert 'Отчёт судьи сохранён:' in recovered.results.get(timeout=3)
         assert recovered.results.get(timeout=3) is None
         assert transient.call_count == 2
-        assert 'Result: 1-0' in recovered.report_path.read_text(encoding='utf-8')
+        assert 'Результат партии: 1-0' in recovered.report_path.read_text(encoding='utf-8')
     finally:
         recovered.close()
+
+
+def test_best_move_is_not_automatically_brilliant():
+    board = chess.Board()
+    move = board.parse_san("e4")
+    engine = Mock()
+    engine.analyse.return_value = _good_analysis(move)
+    item = _evaluate(engine, board, move)
+    assert item.category == "Лучший"
+    assert engine.analyse.call_count == 1
+
+
+def test_brilliant_is_reserved_for_a_sound_piece_sacrifice():
+    board = chess.Board("4k3/8/p7/8/2B5/8/8/4K3 w - - 0 1")
+    move = chess.Move.from_uci("c4b5")
+    assert board.is_valid() and move in board.legal_moves
+    after = board.copy(stack=False)
+    after.push(move)
+    capture = chess.Move.from_uci("a6b5")
+    assert capture in after.legal_moves
+    after_capture = after.copy(stack=False)
+    after_capture.push(capture)
+    white_reply = next(iter(after_capture.legal_moves))
+
+    def analysis(position, limit, root_moves=None):
+        if position.fen() == board.fen():
+            return {**_good_analysis(move), "depth": int(limit.depth)}
+        if position.fen() == after.fen():
+            return dict(
+                pv=[capture],
+                score=chess.engine.PovScore(chess.engine.Cp(50), chess.WHITE),
+                depth=18,
+            )
+        if position.fen() == after_capture.fen():
+            return dict(
+                pv=[white_reply],
+                score=chess.engine.PovScore(chess.engine.Cp(50), chess.WHITE),
+                depth=18,
+            )
+        raise AssertionError("Unexpected board passed to the brilliant-move verifier")
+
+    engine = Mock()
+    engine.analyse.side_effect = analysis
+    item = _evaluate(engine, board, move)
+    assert item.category == "Блестящий"
+    assert item.depth >= 18
+    assert "подтверждённая жертва" in item.detail

@@ -5,7 +5,8 @@ import time
 from uuid import uuid4
 
 TIMEOUT = 30.0
-ACTIVE = {'received', 'checking'}
+REPAIR_TIMEOUT = 120.0
+ACTIVE = {'received', 'checking', 'repair_queued'}
 
 
 def response_path(path):

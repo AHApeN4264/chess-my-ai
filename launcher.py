@@ -36,6 +36,14 @@ def log(msg):
     print(f"[launcher] {msg}", flush=True)
 
 
+def _telemetry(event, stage, *, component=None, status=None):
+    try:
+        from telemetry import report_stage
+        report_stage(event, stage, component=component, status=status)
+    except Exception:
+        pass
+
+
 def run(cmd, *, env=None, check=True):
     log("RUN: " + " ".join(str(x) for x in cmd))
     return subprocess.run(cmd, cwd=BASE, env=env, check=check)
@@ -73,14 +81,17 @@ def module_exists(name):
 
 def pip_install(args, retries=3):
     last = None
+    _telemetry("download_started", "dependencies", component="pip")
     for attempt in range(1, retries + 1):
         try:
             run([str(VENV_PY), "-m", "pip", "--disable-pip-version-check", "--no-input", "--retries", "3", "--timeout", "60", *args])
+            _telemetry("download_completed", "dependencies", component="pip", status="success")
             return
         except subprocess.CalledProcessError as exc:
             last = exc
             if attempt < retries:
                 time.sleep(2 ** (attempt - 1))
+    _telemetry("download_completed", "dependencies", component="pip", status="failed")
     raise last
 
 
@@ -255,6 +266,7 @@ def pull_ollama(tag):
         log(f"Ollama model ready: {tag}")
         return True
     log(f"Downloading Ollama model: {tag}")
+    _telemetry("model_download_started", "model_download", component="ollama")
     try:
         req = urllib.request.Request(
             ollama_host() + "/api/pull",
@@ -280,9 +292,13 @@ def pull_ollama(tag):
                     print(f"[launcher] Ollama {tag}: {status}", flush=True)
         ok = tag in ollama_tags()
         log(f"Ollama {tag}: {'ready' if ok else 'not verified'}")
+        _telemetry("model_download_completed", "model_download", component="ollama",
+                   status="success" if ok else "unverified")
         return ok
     except Exception as exc:
         log(f"Ollama pull failed for {tag}: {exc}")
+        _telemetry("model_download_completed", "model_download", component="ollama",
+                   status="failed")
         return False
 
 
@@ -463,7 +479,7 @@ def write_marker(torch_state):
         pass
 
 
-def prepare():
+def _prepare_impl():
     stockfish_only = os.environ.get("CHESSNNUE_SAFE_STOCKFISH_ONLY") == "1"
     screen_only = os.environ.get("CHESSNNUE_SCREEN_ONLY") == "1"
     ensure_basic_packages(stockfish_only=stockfish_only)
@@ -483,6 +499,19 @@ def prepare():
     ensure_v8()
     write_marker(st)
     return st
+
+
+def prepare():
+    _telemetry("install_started", "runtime_setup", component="launcher")
+    try:
+        result = _prepare_impl()
+    except Exception:
+        _telemetry("install_completed", "runtime_setup", component="launcher",
+                   status="failed")
+        raise
+    _telemetry("install_completed", "runtime_setup", component="launcher",
+               status="success")
+    return result
 
 
 def start_app(extra_args):
@@ -515,4 +544,9 @@ def main():
 
 
 if __name__ == "__main__":
+    try:
+        from telemetry import start_session
+        start_session("launcher.py")
+    except Exception:
+        pass
     raise SystemExit(main())

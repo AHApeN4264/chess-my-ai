@@ -45,6 +45,11 @@ def ensure_ready():
 
 if __name__ == "__main__" and (len(sys.argv) == 1 or
         sys.argv[1].lower() not in {"help", "--help", "-h"}):
+    try:
+        from telemetry import start_session
+        start_session("main.py")
+    except Exception:
+        pass
     ensure_ready()
 
 from engine.checkpoint_manager import (

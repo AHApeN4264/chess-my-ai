@@ -30,7 +30,7 @@ jobs:
       - run: xvfb-run -a python tools/run_tests.py --quiet --suite tests/test_screen_authority.py
       - run: xvfb-run -a python tools/run_tests.py --quiet --suite tests/test_review_screen_integration.py
       - run: xvfb-run -a python tools/run_tests.py --quiet --suite tests/test_release_launcher_ipc.py
-      - run: xvfb-run -a python tools/run_tests.py --quiet --suite tests/test_hint_wait_runtime.py "wait_stable_transition or resync_retires or manual_turn"
+      - run: xvfb-run -a python tools/run_tests.py --quiet --suite tests/test_hint_wait_runtime.py "wait_stable_transition or resync_retires or manual_turn or capture_liveness"
   windows-window-contracts:
     runs-on: windows-latest
     timeout-minutes: 8

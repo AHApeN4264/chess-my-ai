@@ -346,4 +346,10 @@ def main():
 
 
 if __name__ == "__main__":
+    try:
+        from telemetry import start_session, report_stage
+        start_session("chess_vision_server.py")
+        report_stage("component_started", "using", component="vision-server")
+    except Exception:
+        pass
     main()

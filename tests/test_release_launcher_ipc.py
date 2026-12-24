@@ -29,6 +29,9 @@ def test_launcher_worker_launcher_round_trip(tmp_path, monkeypatch):
     player.hint_mode = True
     player.stop_event = Event()
     player.board = chess.Board()
+    player.side = "white"
+    player._screen_state_verified = True
+    player._set_state = Mock()
     player.log = Mock()
     player._resync_or_halt = Mock(return_value=True)
     player.turn_ownership = Mock(return_value={'our_turn': True})
@@ -38,4 +41,5 @@ def test_launcher_worker_launcher_round_trip(tmp_path, monkeypatch):
     assert controller._handle_hint_turn_sync_request()
     launcher._poll_hint_sync_result()
     assert launcher._hint_sync_pending is None
-    launcher.status.set.assert_called_with('Синхронизация подтверждена: ваш ход.')
+    launcher.status.set.assert_called_with(
+        'Позиция проверена; очередь установлена на ваш ход.')

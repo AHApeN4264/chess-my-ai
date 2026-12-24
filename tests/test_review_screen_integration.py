@@ -49,7 +49,7 @@ def test_terminal_observation_finalizes_actual_game(tmp_path, fen, result):
         while (item := reviewer.results.get(timeout=3)) is not None:
             notices.append(item)
         assert sum(str(item).startswith('Отчёт судьи сохранён:') for item in notices) == 1
-        assert f'Result: {result}' in reviewer.report_path.read_text(encoding='utf-8')
+        assert f'Результат партии: {result}' in reviewer.report_path.read_text(encoding='utf-8')
         assert not runtime.sanity_thread.is_alive()
     finally:
         reviewer.close()
@@ -110,3 +110,12 @@ def test_manual_sync_worker_replies_to_same_request(tmp_path, monkeypatch):
     path.write_text('{invalid', encoding='utf-8')
     assert not runtime._handle_hint_turn_sync_request()
     runtime.broker.request_full_frame.assert_called_once()
+
+
+def test_judge_submit_is_not_filtered_by_autoplay_side():
+    import inspect
+
+    source = inspect.getsource(RealtimeController.commit)
+    assert "reviewer.submit" in source
+    assert "getattr(player, \"side\"" not in source
+    assert "confirmed move ignored by side filter" not in source

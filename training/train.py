@@ -287,4 +287,10 @@ def main():
 
 
 if __name__ == "__main__":
+    try:
+        from telemetry import start_session, report_stage
+        start_session("training/train.py")
+        report_stage("training_started", "training", component="training/train.py")
+    except Exception:
+        pass
     main()

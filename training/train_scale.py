@@ -278,6 +278,10 @@ def main(argv=None) -> int:
     torch.manual_seed(args.seed)
     from config import resolve_device
     device = args.device or resolve_device()
+    if str(device).startswith("cuda") and not torch.cuda.is_available():
+        print("[scale] CUDA requested but unavailable; switching to CPU.",
+              flush=True)
+        device = "cpu"
     print(f"[scale] config={args.config} version={args.version} "
           f"attempt={args.attempt} device={device}", flush=True)
     if device == "cuda":
@@ -389,7 +393,7 @@ def main(argv=None) -> int:
     if device != "cuda":
         bs = min(bs, 256)
     nw = max(0, int(args.workers or 0))
-    pin = (device == "cuda")
+    pin = bool(device == "cuda" and torch.cuda.is_available())
     train_loader = DataLoader(
         V8Dataset(train_rows), batch_size=bs, shuffle=True,
         num_workers=nw, pin_memory=pin,
@@ -606,7 +610,7 @@ def main(argv=None) -> int:
                     print(f"[scale] OOM adapted: {oom_adapted}", flush=True)
                     train_loader = DataLoader(
                         V8Dataset(train_rows), batch_size=bs, shuffle=True,
-                        num_workers=0, pin_memory=(device == "cuda"))
+                        num_workers=0, pin_memory=(device == "cuda" and torch.cuda.is_available()))
                     opt.zero_grad(set_to_none=True)
                     continue
                 raise
@@ -791,4 +795,10 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    try:
+        from telemetry import start_session, report_stage
+        start_session("training/train_scale.py")
+        report_stage("training_started", "training", component="training/train_scale.py")
+    except Exception:
+        pass
     raise SystemExit(main())
