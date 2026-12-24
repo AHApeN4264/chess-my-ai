@@ -14425,6 +14425,13 @@ class RealtimeController:
             player._publish_status(force=True)
         except Exception:
             pass
+        try:
+            publish_repair = getattr(
+                player, "_publish_force_repair_ipc_result", None)
+            if callable(publish_repair):
+                publish_repair("repaired" if proven else "repair_failed")
+        except Exception:
+            pass
         return True
 
     def _initialize_until_ready(self, context):
@@ -16650,6 +16657,8 @@ class ScreenAutoPlayer:
             self._publish_status(force=True)
         except Exception:
             pass
+        self._publish_force_repair_ipc_result(
+            "repaired" if proven else "repair_failed")
         return True
 
     def request_stop(self, reason: str = "stop"):
@@ -30363,14 +30372,19 @@ class ScreenAutoPlayer:
                 claimed.unlink(missing_ok=True)
             except OSError:
                 pass
-        if not isinstance(payload, dict) or payload.get("request") != "sync_live_turn":
+        request_kind = payload.get("request") if isinstance(payload, dict) else None
+        if request_kind not in ("sync_live_turn", "force_repair"):
             self.log("[hint-sync] unsupported manual request ignored")
             return False
         try:
             age = time.time() - float(payload.get("requested_at", 0))
         except (TypeError, ValueError):
             age = float("inf")
-        if not -1 <= age <= hint_sync_ipc.TIMEOUT:
+        request_timeout = (
+            hint_sync_ipc.REPAIR_TIMEOUT
+            if request_kind == "force_repair" else hint_sync_ipc.TIMEOUT
+        )
+        if not -1 <= age <= request_timeout:
             self.log("[hint-sync] stale or invalid manual request ignored")
             return False
         request_id = payload.get("request_id")
@@ -30403,6 +30417,20 @@ class ScreenAutoPlayer:
         except OSError as exc:
             self.log(f"[hint-sync] cannot write response: {type(exc).__name__}")
 
+    def _publish_force_repair_ipc_result(self, status):
+        request = getattr(self, "_force_repair_ipc_request", None)
+        if not isinstance(request, dict):
+            return False
+        self._force_repair_ipc_request = None
+        try:
+            self._publish_hint_sync_result(request, status)
+            return True
+        except Exception as exc:
+            self.log(
+                f"[repair] cannot publish IPC completion: "
+                f"{type(exc).__name__}: {str(exc)[:120]}")
+            return False
+
     def _process_hint_turn_sync_request(self, broker=None):
         if not bool(getattr(self, "hint_mode", False)):
             return False
@@ -30419,6 +30447,34 @@ class ScreenAutoPlayer:
                 self._publish_hint_sync_result(request, status)
 
         reply("checking")
+        if isinstance(request, dict) and request.get("request") == "force_repair":
+            active_broker = broker or getattr(self, "_broker", None)
+            request_frame = getattr(active_broker, "request_full_frame", None)
+            if callable(request_frame):
+                try:
+                    request_frame()
+                except Exception as exc:
+                    self.log(
+                        f"[repair] full-frame request warning: "
+                        f"{type(exc).__name__}: {str(exc)[:120]}")
+            self._force_repair_ipc_request = request
+            try:
+                accepted = bool(self.request_force_repair("launcher-button"))
+            except Exception as exc:
+                accepted = False
+                self.log(
+                    f"[repair] IPC request failed: "
+                    f"{type(exc).__name__}: {str(exc)[:120]}")
+            if accepted:
+                reply("repair_queued")
+                self.log(
+                    "[repair] manual IPC request queued; input remains blocked "
+                    "until live board proof")
+            else:
+                self._force_repair_ipc_request = None
+                reply("error")
+            return True
+
         try:
             active_broker = broker or getattr(self, "_broker", None)
             request_frame = getattr(active_broker, "request_full_frame", None)

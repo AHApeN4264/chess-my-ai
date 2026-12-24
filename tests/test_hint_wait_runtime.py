@@ -7904,5 +7904,64 @@ class AutoDepthModeTests(unittest.TestCase):
         self.assertIsNone(profile["auto_depth"])
 
 
+
+
+class HintManualForceRepairTests(unittest.TestCase):
+    def test_force_repair_ipc_request_is_queued_and_proof_gated(self):
+        player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+        player.hint_mode = True
+        player._hint_sync_poll_due = 0.0
+        request = {
+            "request": "force_repair",
+            "request_id": "a" * 32,
+            "requested_at": time.time(),
+        }
+        player._consume_hint_turn_sync_request = Mock(return_value=request)
+        player._publish_hint_sync_result = Mock()
+        player.request_force_repair = Mock(return_value=True)
+        player.log = Mock()
+        broker = SimpleNamespace(request_full_frame=Mock())
+
+        self.assertTrue(player._process_hint_turn_sync_request(broker))
+        broker.request_full_frame.assert_called_once_with()
+        player.request_force_repair.assert_called_once_with("launcher-button")
+        statuses = [call.args[1] for call in player._publish_hint_sync_result.call_args_list]
+        self.assertEqual(statuses, ["checking", "repair_queued"])
+
+    def test_force_repair_completion_is_returned_over_hint_ipc(self):
+        player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+        request = {"request": "force_repair", "request_id": "b" * 32}
+        player._force_repair_ipc_request = request
+        player._publish_hint_sync_result = Mock()
+
+        self.assertTrue(player._publish_force_repair_ipc_result("repaired"))
+        player._publish_hint_sync_result.assert_called_once_with(
+            request, "repaired")
+        self.assertIsNone(player._force_repair_ipc_request)
+
+    def test_launcher_force_repair_uses_ipc_for_isolated_hint_process(self):
+        launcher = ScreenAutoLauncher.__new__(ScreenAutoLauncher)
+        launcher.player = None
+        launcher._review_player = None
+        launcher.status = SimpleNamespace(set=Mock())
+        launcher._worker_log = Mock()
+        launcher._hint_sync_pending = None
+        launcher._hint_engine_alive = Mock(return_value=True)
+        folder = TemporaryDirectory()
+        request_path = Path(folder.name) / "force-repair.request"
+        launcher._hint_process_environment = Mock(return_value=(
+            Path(folder.name), Path(folder.name),
+            {"CHESS_HINT_TURN_SYNC_FILE": str(request_path)},
+        ))
+        launcher._poll_hint_sync_result = Mock()
+
+        try:
+            self.assertTrue(launcher.force_repair())
+            payload = hint_sync_ipc.read_message(request_path)
+            self.assertEqual(payload["request"], "force_repair")
+            self.assertRegex(payload["request_id"], r"^[0-9a-f]{32}$")
+        finally:
+            folder.cleanup()
+
 if __name__ == "__main__":
     unittest.main()

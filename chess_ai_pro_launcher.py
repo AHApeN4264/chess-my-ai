@@ -2889,7 +2889,7 @@ class ScreenAutoLauncher:
             self.status.set(f"Не удалось скопировать профиль стиля: {type(exc).__name__}")
 
     def force_repair(self):
-        """Safely re-check the live board and rebuild the observer."""
+        """Safely re-check the live board, including the isolated hint process."""
         players = []
         for player in (
                 getattr(self, "player", None),
@@ -2902,9 +2902,11 @@ class ScreenAutoLauncher:
             None,
         )
         if player is None:
+            if self._hint_engine_alive():
+                return self.request_hint_force_repair()
             self.status.set(
-                "Ремонт недоступен: сначала запустите автоплей, подсказки или судью.")
-            return
+                "Ремонт недоступен: нет активного движка автоплея, подсказок или судьи.")
+            return False
         try:
             accepted = bool(player.request_force_repair("launcher-button"))
         except Exception as exc:
@@ -2919,6 +2921,7 @@ class ScreenAutoLauncher:
         else:
             self.status.set(
                 "Ремонт отклонён: процесс останавливается или уже завершён.")
+        return accepted
 
     def toggle_move_review(self):
         from analysis.move_reviewer import MoveReviewer
@@ -3644,6 +3647,7 @@ class ScreenAutoLauncher:
                        "request_id": request_id, "force_own_turn": True}
             hint_sync_ipc.write_message(request_path, payload)
             self._hint_sync_pending = (request_id, request_path, time.monotonic())
+            self._hint_sync_timeout_s = hint_sync_ipc.TIMEOUT
             self._worker_log(
                 "[launcher] manual own-turn request queued for live-board resync")
             self.status.set(
@@ -3654,6 +3658,39 @@ class ScreenAutoLauncher:
                 f"[launcher-error] own-turn sync request failed: "
                 f"{type(exc).__name__}: {exc}")
             self.status.set(f"Не удалось запросить синхронизацию: {exc}")
+            return False
+
+    def request_hint_force_repair(self):
+        """Queue the same proof-gated repair inside the isolated hint process."""
+        if not self._hint_engine_alive():
+            self.status.set("Сначала запустите подсказки.")
+            return False
+        try:
+            _, _, env = self._hint_process_environment()
+            request_path = Path(env["CHESS_HINT_TURN_SYNC_FILE"])
+            self._poll_hint_sync_result()
+            if getattr(self, "_hint_sync_pending", None) is not None:
+                self.status.set("Уже выполняется запрос к движку подсказок.")
+                return False
+            request_id = uuid4().hex
+            payload = {
+                "requested_at": time.time(),
+                "request": "force_repair",
+                "request_id": request_id,
+            }
+            hint_sync_ipc.write_message(request_path, payload)
+            self._hint_sync_pending = (request_id, request_path, time.monotonic())
+            self._hint_sync_timeout_s = hint_sync_ipc.REPAIR_TIMEOUT
+            self._worker_log(
+                "[launcher] safe force-repair request queued for hint process")
+            self.status.set(
+                "Подсказки: запросил восстановление. Ввод остаётся заблокирован "
+                "до проверки позиции.")
+            return True
+        except Exception as exc:
+            self._worker_log(
+                f"[repair] hint IPC request failed: {type(exc).__name__}: {exc}")
+            self.status.set(f"Не удалось отправить запрос ремонта: {exc}")
             return False
 
     def _poll_hint_sync_result(self):
@@ -3676,15 +3713,22 @@ class ScreenAutoLauncher:
                 "unconfirmed_turn": "Очередь хода не подтверждена.",
                 "unconfirmed_position": "Позиция не подтверждена или неоднозначна.",
                 "error": "Ошибка синхронизации; проверьте журнал.",
+                "repair_queued": "Ремонт поставлен в очередь; ввод заблокирован.",
+                "repaired": "Ремонт завершён: живая позиция подтверждена.",
+                "repair_failed": "Ремонт не подтверждён: ввод остаётся заблокирован.",
             }
             if isinstance(state, str) and state in messages:
                 self.status.set(messages[state])
                 if state not in hint_sync_ipc.ACTIVE:
                     self._hint_sync_pending = None
                     return
-        if time.monotonic() - started >= hint_sync_ipc.TIMEOUT:
+        timeout_s = float(getattr(
+            self, "_hint_sync_timeout_s", hint_sync_ipc.TIMEOUT)
+            or hint_sync_ipc.TIMEOUT)
+        if time.monotonic() - started >= timeout_s:
             self._hint_sync_pending = None
-            self.status.set("Движок не подтвердил синхронизацию вовремя.")
+            self._hint_sync_timeout_s = hint_sync_ipc.TIMEOUT
+            self.status.set("Движок не подтвердил запрос вовремя.")
 
     def _start_hint_overlay(self):
         try:
