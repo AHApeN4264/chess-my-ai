@@ -53,6 +53,7 @@ def test_explicit_opt_in_persists_a_stable_install_id(monkeypatch, tmp_path):
     monkeypatch.setenv("CHESSNNUE_TELEMETRY_CONSENT", "1")
 
     first = telemetry._install_id()
+    telemetry._INSTALL_ID_CACHE = None  # simulate a new process
     second = telemetry._install_id()
 
     assert first == second

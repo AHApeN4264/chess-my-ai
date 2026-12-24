@@ -51,19 +51,24 @@ def _utc_now() -> str:
 
 
 def _read_consent():
-    override = os.environ.get("CHESSNNUE_TELEMETRY_CONSENT", "").strip().lower()
-    if override in ("1", "true", "yes", "on"):
-        return {"consent": True}
-    if override in ("0", "false", "no", "off"):
-        return {"consent": False}
+    saved = None
     for path in (CONSENT_PATH, LEGACY_CONSENT_PATH):
         try:
             value = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(value, dict):
-                return value
+                saved = value
+                break
         except (OSError, ValueError, TypeError):
             continue
-    return None
+
+    # Environment variables override the decision, but retain the persisted
+    # installation ID so it stays stable across separate program launches.
+    override = os.environ.get("CHESSNNUE_TELEMETRY_CONSENT", "").strip().lower()
+    if override in ("1", "true", "yes", "on"):
+        return {**(saved or {}), "consent": True}
+    if override in ("0", "false", "no", "off"):
+        return {**(saved or {}), "consent": False}
+    return saved
 
 
 def _write_consent(consent: bool) -> dict:
