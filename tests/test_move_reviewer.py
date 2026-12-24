@@ -29,7 +29,7 @@ def test_confirmed_review_deduplicates_and_writes_report(tmp_path, monkeypatch):
         assert reviewer.results.get(timeout=3).startswith('Отчёт судьи сохранён:')
         assert reviewer.results.get(timeout=3) is None
         assert engine.analyse.call_count == 1
-        assert json.loads(path.read_text())['played_uci'] == 'e2e4'
+        assert json.loads(path.read_text(encoding='utf-8'))['played_uci'] == 'e2e4'
         report, = (tmp_path / 'judge_reports').glob('*.html')
         html = report.read_text(encoding='utf-8')
         assert '<svg' in html and '&lt;unsafe&gt;' in html and '<unsafe>' not in html
