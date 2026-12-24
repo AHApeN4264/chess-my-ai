@@ -4400,5 +4400,80 @@ class HintIpcPayloadPreservationTests(unittest.TestCase):
                 self.assertTrue(consumed["force_own_turn"])
 
 
+
+
+
+class HintProcessHeartbeatTests(unittest.TestCase):
+    def test_child_heartbeat_is_atomic_and_rate_limited(self):
+        player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+        player.hint_mode = True
+        player.log = Mock()
+        with TemporaryDirectory() as folder:
+            heartbeat = Path(folder) / "hint-heartbeat.ns"
+            with patch.dict(os.environ, {"CHESS_HINT_HEARTBEAT_FILE": str(heartbeat)}):
+                with patch("screen_autoplay.time.monotonic", return_value=10.0), \
+                     patch("screen_autoplay.time.monotonic_ns", return_value=100):
+                    self.assertTrue(player._write_hint_heartbeat(force=True))
+                self.assertEqual(heartbeat.read_text(encoding="ascii"), "100")
+
+                with patch("screen_autoplay.time.monotonic", return_value=12.0), \
+                     patch("screen_autoplay.time.monotonic_ns", return_value=200):
+                    self.assertFalse(player._write_hint_heartbeat())
+                self.assertEqual(heartbeat.read_text(encoding="ascii"), "100")
+
+                with patch("screen_autoplay.time.monotonic", return_value=16.0), \
+                     patch("screen_autoplay.time.monotonic_ns", return_value=300):
+                    self.assertTrue(player._write_hint_heartbeat())
+                self.assertEqual(heartbeat.read_text(encoding="ascii"), "300")
+
+    def test_non_hint_process_does_not_write_heartbeat(self):
+        player = ScreenAutoPlayer.__new__(ScreenAutoPlayer)
+        player.hint_mode = False
+        with TemporaryDirectory() as folder:
+            heartbeat = Path(folder) / "hint-heartbeat.ns"
+            with patch.dict(os.environ, {"CHESS_HINT_HEARTBEAT_FILE": str(heartbeat)}):
+                self.assertFalse(player._write_hint_heartbeat(force=True))
+            self.assertFalse(heartbeat.exists())
+
+    def test_live_hint_child_does_not_restart_for_human_think_time(self):
+        launcher = ScreenAutoLauncher.__new__(ScreenAutoLauncher)
+        launcher._hint_engine_proc = SimpleNamespace(poll=lambda: None)
+        launcher._hint_engine_started_at = 0.0
+        launcher._hint_heartbeat_seen_value = 10
+        launcher._hint_heartbeat_last_seen_at = 100.0
+        launcher._hint_heartbeat_stall_since = None
+        launcher._hint_engine_restart_count = 0
+        launcher._worker_log = Mock()
+        launcher.status = SimpleNamespace(set=Mock())
+        launcher._hint_process_environment = Mock(return_value=(
+            Path("."), Path("."), {"CHESS_HINT_HEARTBEAT_FILE": "unused"}))
+        launcher._hint_engine_alive = Mock(return_value=True)
+        with patch("chess_ai_pro_launcher.time.monotonic", return_value=150.0):
+            self.assertFalse(launcher._check_hint_engine_heartbeat())
+        launcher._stop_hint_engine = Mock()
+        launcher._start_hint_engine = Mock()
+        self.assertEqual(launcher._hint_engine_restart_count, 0)
+        launcher._stop_hint_engine.assert_not_called()
+
+    def test_stale_heartbeat_requests_repair_before_restart(self):
+        launcher = ScreenAutoLauncher.__new__(ScreenAutoLauncher)
+        launcher._hint_engine_proc = SimpleNamespace(poll=lambda: None)
+        launcher._hint_engine_started_at = 0.0
+        launcher._hint_heartbeat_seen_value = 10
+        launcher._hint_heartbeat_last_seen_at = 100.0
+        launcher._hint_heartbeat_stall_since = None
+        launcher._hint_engine_restart_count = 0
+        launcher._worker_log = Mock()
+        launcher.status = SimpleNamespace(set=Mock())
+        launcher._hint_process_environment = Mock(return_value=(
+            Path("."), Path("."), {"CHESS_HINT_HEARTBEAT_FILE": "unused"}))
+        launcher._hint_engine_alive = Mock(return_value=True)
+        launcher.request_hint_force_repair = Mock(return_value=True)
+        with patch("chess_ai_pro_launcher.time.monotonic", return_value=170.0):
+            self.assertFalse(launcher._check_hint_engine_heartbeat())
+        launcher.request_hint_force_repair.assert_called_once_with()
+        self.assertEqual(launcher._hint_engine_restart_count, 0)
+        self.assertEqual(launcher._hint_heartbeat_stall_since, 170.0)
+
 if __name__ == "__main__":
     unittest.main()

@@ -14881,6 +14881,9 @@ class RealtimeController:
             except Exception:
                 pass
             self._check_stall()
+            writer = getattr(self.player, "_write_hint_heartbeat", None)
+            if callable(writer):
+                writer()
         except Exception:
             pass
 
@@ -30436,9 +30439,45 @@ class ScreenAutoPlayer:
                 f"{type(exc).__name__}: {str(exc)[:120]}")
             return False
 
+    def _write_hint_heartbeat(self, force=False):
+        """Publish a lightweight liveness pulse for the isolated hint process."""
+        if not bool(getattr(self, "hint_mode", False)):
+            return False
+        path_value = str(os.environ.get("CHESS_HINT_HEARTBEAT_FILE", "") or "").strip()
+        if not path_value:
+            return False
+        now = time.monotonic()
+        last = float(getattr(self, "_hint_heartbeat_last_write_mono", 0.0) or 0.0)
+        if not force and now - last < 5.0:
+            return False
+        target = Path(path_value)
+        temporary = target.with_name(target.name + f".{os.getpid()}.tmp")
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temporary.write_text(str(time.monotonic_ns()), encoding="ascii")
+            os.replace(temporary, target)
+            self._hint_heartbeat_last_write_mono = now
+            return True
+        except Exception as exc:
+            try:
+                temporary.unlink(missing_ok=True)
+            except Exception:
+                pass
+            last_error = float(getattr(self, "_hint_heartbeat_error_log_mono", 0.0) or 0.0)
+            if now - last_error >= 30.0:
+                self._hint_heartbeat_error_log_mono = now
+                try:
+                    self.log(
+                        f"[hint-health] heartbeat write failed: "
+                        f"{type(exc).__name__}: {str(exc)[:100]}")
+                except Exception:
+                    pass
+            return False
+
     def _process_hint_turn_sync_request(self, broker=None):
         if not bool(getattr(self, "hint_mode", False)):
             return False
+        self._write_hint_heartbeat()
         now = time.monotonic()
         if now < float(getattr(self, "_hint_sync_poll_due", 0.0) or 0.0):
             return False

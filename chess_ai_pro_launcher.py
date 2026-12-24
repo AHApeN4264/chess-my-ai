@@ -3231,6 +3231,7 @@ class ScreenAutoLauncher:
         env["CHESS_HINT_STOP_FILE"] = str(data_dir / "stop.request")
         env["CHESS_HINT_TURN_SYNC_FILE"] = str(
             data_dir / "manual-turn-sync.request")
+        env["CHESS_HINT_HEARTBEAT_FILE"] = str(data_dir / "hint-heartbeat.ns")
         env["CHESS_STOCKFISH_PONDER"] = "1"
         env["CHESS_NATIVE_ADAPTER"] = "0"
         return root, data_dir, env
@@ -3403,6 +3404,11 @@ class ScreenAutoLauncher:
                 Path(turn_sync_file).unlink()
             except FileNotFoundError:
                 pass
+        heartbeat_file = Path(env["CHESS_HINT_HEARTBEAT_FILE"])
+        try:
+            heartbeat_file.unlink()
+        except FileNotFoundError:
+            pass
         command = self._hint_command()
         log_dir = root / "logs" / "autoplay"
         log_dir.mkdir(parents=True, exist_ok=True)
@@ -3413,6 +3419,14 @@ class ScreenAutoLauncher:
                 command, cwd=str(root), env=env, stdout=log_file,
                 stderr=subprocess.STDOUT, creationflags=creation)
         self._hint_engine_proc = proc
+        self._hint_stop_requested = False
+        self._hint_engine_started_at = time.monotonic()
+        self._hint_heartbeat_seen_value = None
+        self._hint_heartbeat_last_seen_at = None
+        self._hint_heartbeat_stall_since = None
+        self._hint_heartbeat_repair_requested = False
+        if not hasattr(self, "_hint_engine_restart_count"):
+            self._hint_engine_restart_count = 0
         self._hint_engine_log_path = log_path
         self._hint_engine_log_offset = 0
         self._hint_engine_log_partial = b""
@@ -3519,6 +3533,100 @@ class ScreenAutoLauncher:
             except Exception:
                 pass
 
+    def _check_hint_engine_heartbeat(self):
+        """Recover an alive-but-stalled hint process, not normal human think time."""
+        if not self._hint_engine_alive():
+            return False
+        now = time.monotonic()
+        try:
+            _, _, env = self._hint_process_environment()
+            heartbeat_path = Path(env["CHESS_HINT_HEARTBEAT_FILE"])
+            value = int(heartbeat_path.read_text(encoding="ascii").strip())
+        except (OSError, ValueError, TypeError):
+            value = None
+        if value is not None and value != getattr(self, "_hint_heartbeat_seen_value", None):
+            self._hint_heartbeat_seen_value = value
+            self._hint_heartbeat_last_seen_at = now
+            self._hint_heartbeat_stall_since = None
+            self._hint_heartbeat_repair_requested = False
+            return False
+
+        last_seen = getattr(self, "_hint_heartbeat_last_seen_at", None)
+        if last_seen is None:
+            age = max(0.0, now - float(getattr(self, "_hint_engine_started_at", now) or now))
+            stale_after = 150.0
+        else:
+            age = max(0.0, now - float(last_seen))
+            stale_after = 60.0
+        if age < stale_after:
+            return False
+
+        stalled_since = getattr(self, "_hint_heartbeat_stall_since", None)
+        if stalled_since is None:
+            self._hint_heartbeat_stall_since = now
+            self._hint_heartbeat_repair_requested = True
+            self._worker_log(
+                f"[launcher-warning] hint heartbeat stale ({age:.0f}s); "
+                "requesting proof-gated repair before restart")
+            try:
+                if self._hint_engine_alive():
+                    self.request_hint_force_repair()
+            except Exception as exc:
+                self._worker_log(
+                    f"[launcher-warning] hint heartbeat repair request failed: "
+                    f"{type(exc).__name__}: {str(exc)[:120]}")
+            self.status.set(
+                "Подсказки не отвечают: запрошено безопасное восстановление. "
+                "Ходы заблокированы до подтверждения позиции.")
+            return False
+
+        if now - float(stalled_since) < 20.0:
+            return False
+
+        restart_count = int(getattr(self, "_hint_engine_restart_count", 0) or 0)
+        if restart_count >= 1:
+            if not bool(getattr(self, "_hint_heartbeat_restart_exhausted", False)):
+                self._hint_heartbeat_restart_exhausted = True
+                self._worker_log(
+                    "[launcher-error] hint heartbeat remained stale after the "
+                    "one allowed automatic restart; manual repair is required")
+                self.status.set(
+                    "Подсказки не восстановились после перезапуска. "
+                    "Автоповтор остановлен; нажмите «Исправить и перезагрузить».")
+            return False
+
+        self._hint_engine_restart_count = restart_count + 1
+        self._worker_log(
+            "[launcher-warning] hint loop is unresponsive after safe repair; "
+            "performing one controlled process restart")
+        self._hint_sync_pending = None
+        self._hint_sync_timeout_s = hint_sync_ipc.TIMEOUT
+        try:
+            self._stop_hint_overlay()
+            self._stop_hint_engine()
+            self._hint_stop_requested = False
+            if not self._start_hint_engine():
+                raise RuntimeError("движок подсказок не запустился")
+            if not self._start_hint_overlay():
+                raise RuntimeError("оверлей подсказок не запустился")
+            self._hint_heartbeat_restart_exhausted = False
+            self._schedule_hint_poll()
+            self._sync_hint_controls()
+            self.status.set(
+                "Подсказки перезапущены после зависания. "
+                "Проверка позиции выполняется заново; ввод заблокирован.")
+            return True
+        except Exception as exc:
+            self._worker_log(
+                f"[launcher-error] hint heartbeat restart failed: "
+                f"{type(exc).__name__}: {str(exc)[:140]}")
+            self._stop_hint_engine()
+            self._stop_hint_overlay()
+            self.status.set(
+                "Не удалось восстановить подсказки автоматически. "
+                "Ввод заблокирован; проверьте журнал и выполните ручной ремонт.")
+            return False
+
     def _poll_hint_engine(self):
         self._hint_poll_after_id = None
         proc = getattr(self, "_hint_engine_proc", None)
@@ -3537,6 +3645,8 @@ class ScreenAutoLauncher:
         if rc is None:
             self._poll_hint_sync_result()
             self._poll_hint_overlay()
+            if self._check_hint_engine_heartbeat():
+                return
             self._schedule_hint_poll()
             return
         self._drain_hint_engine_log(final=True)
