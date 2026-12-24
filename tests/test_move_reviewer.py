@@ -195,7 +195,7 @@ def test_recovery_of_processing_row_and_missing_report(tmp_path, monkeypatch):
         while second.results.get(timeout=3) is not None:
             pass
         assert _journal_rows(second) == [('DONE', None)]
-        assert 'Result: 1-0' in second.report_path.read_text(encoding='utf-8')
+        assert 'Результат партии: 1-0' in second.report_path.read_text(encoding='utf-8')
         second.report_path.unlink()  # analysis persisted but HTML absent
     finally:
         second.close()
@@ -241,7 +241,7 @@ def test_corrupt_pending_payload_is_reported_not_retried(tmp_path):
             notices.append(item)
         failed, = _journal_rows(recovered)
         assert failed[0] == 'FAILED' and 'Invalid journal entry' in failed[1]
-        assert 'Failed or unreadable evaluations' in recovered.report_path.read_text(encoding='utf-8')
+        assert 'Не удалось проверить' in recovered.report_path.read_text(encoding='utf-8')
     finally:
         recovered.close()
 
@@ -305,7 +305,7 @@ def test_close_after_terminal_flushes_report(tmp_path):
     try:
         reviewer.finish_game('1/2-1/2')
         assert reviewer.close()
-        assert 'Result: 1/2-1/2' in reviewer.report_path.read_text(encoding='utf-8')
+        assert 'Результат партии: 1/2-1/2' in reviewer.report_path.read_text(encoding='utf-8')
     finally:
         reviewer.close()
 
@@ -372,7 +372,7 @@ def test_report_retries_then_recovers_from_retained_journal(tmp_path, monkeypatc
         assert 'Отчёт судьи сохранён:' in recovered.results.get(timeout=3)
         assert recovered.results.get(timeout=3) is None
         assert transient.call_count == 2
-        assert 'Result: 1-0' in recovered.report_path.read_text(encoding='utf-8')
+        assert 'Результат партии: 1-0' in recovered.report_path.read_text(encoding='utf-8')
     finally:
         recovered.close()
 

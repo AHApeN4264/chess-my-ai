@@ -44,3 +44,19 @@ def test_session_child_reuses_parent_session_without_duplicate_start(monkeypatch
     assert telemetry.start_session("main.py") == "parent-session"
     post.assert_not_called()
     telemetry._SESSION_ID = None
+
+
+
+def test_explicit_opt_in_persists_a_stable_install_id(monkeypatch, tmp_path):
+    monkeypatch.setattr(telemetry, "CONSENT_PATH", tmp_path / "consent.json")
+    monkeypatch.setattr(telemetry, "_INSTALL_ID_CACHE", None)
+    monkeypatch.setenv("CHESSNNUE_TELEMETRY_CONSENT", "1")
+
+    first = telemetry._install_id()
+    second = telemetry._install_id()
+
+    assert first == second
+    assert first != "not-persisted"
+    saved = json.loads((tmp_path / "consent.json").read_text(encoding="utf-8"))
+    assert saved["install_id"] == first
+    assert saved["consent"] is True

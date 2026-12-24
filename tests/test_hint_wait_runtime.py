@@ -4065,9 +4065,10 @@ class HintCaptureLivenessTests(unittest.TestCase):
         player.request_force_repair.assert_called_once()
 
 
-if __name__ == "__main__":
-    unittest.main()
-ing="utf-8")
+class HintRuntimePathIsolationTests(unittest.TestCase):
+    def test_launcher_does_not_hide_itself_from_capture(self):
+        source = (Path(__file__).resolve().parents[1] / "chess_ai_pro_launcher.py").read_text(
+            encoding="utf-8")
         self.assertNotIn("SetWindowDisplayAffinity", source)
 
     def test_hint_environment_separates_runtime_and_elo_state(self):

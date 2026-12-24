@@ -21,7 +21,20 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parent
-CONSENT_PATH = ROOT / "data" / "telemetry" / "consent.json"
+
+
+def _user_state_dir() -> Path:
+    """Return a per-user writable state directory, including packaged installs."""
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA")
+        return (Path(base) if base else Path.home() / "AppData" / "Local") / "Chess AI Pro" / "telemetry"
+    base = os.environ.get("XDG_STATE_HOME")
+    return (Path(base) if base else Path.home() / ".local" / "state") / "chess-ai-pro" / "telemetry"
+
+
+CONSENT_PATH = _user_state_dir() / "consent.json"
+LEGACY_CONSENT_PATH = ROOT / "data" / "telemetry" / "consent.json"
+_INSTALL_ID_CACHE = None
 APP_VERSION = "Chess-AI-Pro"
 _REQUEST_TIMEOUT_S = 4.0
 _SESSION_LOCK = threading.RLock()
@@ -43,11 +56,14 @@ def _read_consent():
         return {"consent": True}
     if override in ("0", "false", "no", "off"):
         return {"consent": False}
-    try:
-        value = json.loads(CONSENT_PATH.read_text(encoding="utf-8"))
-        return value if isinstance(value, dict) else None
-    except (OSError, ValueError, TypeError):
-        return None
+    for path in (CONSENT_PATH, LEGACY_CONSENT_PATH):
+        try:
+            value = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(value, dict):
+                return value
+        except (OSError, ValueError, TypeError):
+            continue
+    return None
 
 
 def _write_consent(consent: bool) -> dict:
@@ -105,8 +121,20 @@ def ensure_consent() -> bool:
 
 
 def _install_id() -> str:
+    """Return a stable per-install ID after consent, never a user/account ID."""
+    global _INSTALL_ID_CACHE
+    if _INSTALL_ID_CACHE:
+        return _INSTALL_ID_CACHE
     current = _read_consent() or {}
-    return str(current.get("install_id") or "not-persisted")
+    install_id = current.get("install_id")
+    if install_id:
+        _INSTALL_ID_CACHE = str(install_id)[:64]
+        return _INSTALL_ID_CACHE
+    if current.get("consent") is True:
+        saved = _write_consent(True)
+        _INSTALL_ID_CACHE = str(saved.get("install_id") or uuid4().hex)
+        return _INSTALL_ID_CACHE
+    return "not-persisted"
 
 
 def _endpoint() -> str | None:

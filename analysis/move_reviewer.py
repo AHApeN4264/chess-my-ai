@@ -182,7 +182,11 @@ def _evaluate(engine, board, move):
             - actual.wdl(ply=board.ply()).expectation(),
         )
         boundaries = (0.01, 0.05, 0.10, 0.20)
-        near_boundary = any(abs(loss - edge) <= 0.015 for edge in boundaries)
+        # A move that is itself the engine's best move has zero loss by definition.
+        # Zero is not an ambiguous threshold boundary.
+        near_boundary = best_move != move and any(
+            abs(loss - edge) <= 0.015 for edge in boundaries
+        )
         if depth < 10:
             category, rating = "Не определён", 0
         elif best_move == move:
